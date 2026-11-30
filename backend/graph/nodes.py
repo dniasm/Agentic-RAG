@@ -13,7 +13,7 @@ from backend.config.settings import settings
 from backend.evaluation import citations
 from backend.evaluation.evaluator import evaluate_answer, grade_documents
 from backend.evaluation.reviewer import verified_decision
-from backend.graph import doc_reference, guards
+from backend.graph import doc_reference, guards, sensitivity
 from backend.graph.state import AgentState
 from backend.documents import rag as doc_rag
 from backend.tools import direct_answer, greeting, rag, web_search
@@ -412,12 +412,23 @@ def _document_reference(state: AgentState) -> dict | None:
 
 def router_node(state: AgentState) -> dict:
     docs = state.get("doc_names", [])
+    # Safety net (graph/sensitivity.py): plain emergencies and self-harm wording are decided in code, no model.
+    emergency = sensitivity.emergency_match(state["query"])
+    if emergency:
+        log.info("Emergency wording (%s) in the message: care first, decided in code", emergency)
+        return _route_update(state, "small_talk", "auto", True, False, state["query"],
+                             f"Emergency or self-harm wording ({emergency}), decided in code.", [],
+                             decided_in_code=True, care_first=True, care_reason="emergency_regex",
+                             care_severity=emergency)
     ref = _document_reference(state)
     if ref:
         return ref
     shortcut = _code_route(state)
     if shortcut:
         return _route_update(state, *shortcut, review_steps=[], decided_in_code=True)
+
+    # A possible disclosure: the Qwen classifier runs next to the router call, so it adds no latency.
+    classifier = sensitivity.start(state["query"], state.get("history", []))
 
     memory_text = memory_lines(memories_for_decision(state.get("memories", []), state["query"]))
 
@@ -475,13 +486,16 @@ def router_node(state: AgentState) -> dict:
         confidence_required = True
         care_first = False
 
+    care_first, care_reason, care_severity = sensitivity.combine(
+        None, sensitivity.collect(classifier), care_first,
+        confirmation=sensitivity.confirmed(state["query"], state.get("history", [])))
     return _route_update(state, kind, pref, clear, confidence_required, standalone, reason, review_steps,
-                         care_first=care_first)
+                         care_first=care_first, care_reason=care_reason, care_severity=care_severity)
 
 
 def _route_update(state: AgentState, kind: str, pref: str, clear: bool, confidence_required: bool,
                   standalone: str, reason: str, review_steps: list[dict], decided_in_code: bool = False,
-                  care_first: bool = False) -> dict:
+                  care_first: bool = False, care_reason: str = "", care_severity: str = "") -> dict:
     docs = state.get("doc_names", [])
     standalone = standalone or state["query"]
     notices: list[str] = []
@@ -501,7 +515,8 @@ def _route_update(state: AgentState, kind: str, pref: str, clear: bool, confiden
         # A distress message: the reply is about the person. The small-talk path writes it (no search, no
         # retrieval, no answer check that could call a deliberate deferral "not an answer"), under SENSITIVE_RULES.
         intent = "greeting"
-        detail = f"The user needs care before the task: replying to the person, no search. {reason}"
+        detail = (f"The user needs care before the task: replying to the person, no search "
+                  f"(triggered by {care_reason}). {reason}")
 
     elif kind == "document_action":
         intent = "manage"
@@ -558,6 +573,8 @@ def _route_update(state: AgentState, kind: str, pref: str, clear: bool, confiden
         "confidence_required": confidence_required,
         "standalone_query": standalone,
         "route_reason": reason,
+        "care_first_reason": care_reason if care_first else "",
+        "care_severity": care_severity if care_first else "",
         "search_queries": [standalone],
         "attempts": 0,
         "tried_sources": [],
@@ -572,6 +589,7 @@ def _route_update(state: AgentState, kind: str, pref: str, clear: bool, confiden
                 query_is_clear=clear,
                 standalone_query=standalone,
                 decided_in_code=decided_in_code,
+                **({"care_first_reason": care_reason, "care_severity": care_severity} if care_first else {}),
             ),
             *review_steps,
         ],
@@ -631,6 +649,7 @@ def greeting_node(state: AgentState) -> dict:
             state.get("username", "there"),
             len(state.get("doc_names", [])),
             state.get("memories", []),
+            severity=state.get("care_severity", ""),
         )
 
     text, _ = guards.guarded(write(), write)
