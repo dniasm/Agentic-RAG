@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
-import { ChevronDown, ChevronRight, Info, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Pencil, RefreshCw } from 'lucide-react';
 import { formatSeconds } from '../lib/format';
 import { withCitations, withMath } from '../lib/answerText';
+import { canAct, canSaveEdit, stepVersion, versionCount, versionLabel } from '../lib/versions';
 import DocumentActions from './DocumentActions';
 
 const STEP_LABELS = {
@@ -172,14 +173,14 @@ function Disclosure({ label, count, open, onToggle }) {
   );
 }
 
-function AgentAnswer({ msg, undoable, redoable, onUndo, onRedo }) {
+function AgentAnswer({ msg, undoable, redoable, onUndo, onRedo, exchange }) {
   const [open, setOpen] = useState(null); // 'sources' | 'steps' | null
   const toggle = (what) => setOpen((v) => (v === what ? null : what));
   const sources = msg.sources || [];
   const steps = msg.trace || [];
 
   return (
-    <article className="flex flex-col">
+    <article className="group flex flex-col">
       {msg.notices?.length > 0 && (
         <div className="mb-3 flex flex-col gap-1.5">
           {msg.notices.map((n, i) => (
@@ -208,6 +209,8 @@ function AgentAnswer({ msg, undoable, redoable, onUndo, onRedo }) {
           <Disclosure label="Steps" count={steps.length} open={open === 'steps'} onToggle={() => toggle('steps')} />
         )}
       </div>
+
+      <ExchangeBar msg={msg} exchange={exchange} />
 
       {open === 'sources' && <div className="mt-3 panel px-4 py-1.5"><Sources sources={sources} /></div>}
       {open === 'steps' && (
@@ -250,14 +253,112 @@ function PendingAnswer({ msg }) {
   );
 }
 
-export default function Message({ msg, undoable = new Set(), redoable = new Set(), onUndo, onRedo }) {
-  if (msg.sender === 'user') {
+// Small icon buttons beside / under a message: shown on hover or keyboard focus, always on a touch screen.
+const SHOW = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
+const ICON_BTN = 'btn-ghost h-8 w-8 px-0 text-muted hover:text-ink disabled:opacity-40 disabled:pointer-events-none';
+
+/** "< 2/3 >" and Regenerate under a reply, and the note when writing it again failed. */
+function ExchangeBar({ msg, exchange }) {
+  if (!exchange) return null;
+  const { userId, busy, onRegenerate, onVersion } = exchange;
+  const allowed = canAct(msg, busy) && userId != null;
+  const prev = stepVersion(msg, -1);
+  const next = stepVersion(msg, 1);
+  return (
+    <>
+      {msg.replaceError && (
+        <p role="alert" className="mt-3 rounded-control px-3 py-2 text-body bg-[var(--pill-negative-bg)] text-[var(--pill-negative-ink)]">
+          Couldn't write the answer again: {msg.replaceError} The previous version is shown.
+        </p>
+      )}
+      <div className="mt-1 -ml-2 flex items-center gap-1 text-small text-muted">
+        {versionCount(msg) > 1 && (
+          <span className="inline-flex items-center" role="group" aria-label="Versions of this answer">
+            <button type="button" className={ICON_BTN} disabled={!allowed || prev == null}
+                    onClick={() => onVersion(userId, prev)} aria-label="Previous version" title="Previous version">
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <span className="num min-w-[2.5rem] text-center" aria-live="polite">{versionLabel(msg)}</span>
+            <button type="button" className={ICON_BTN} disabled={!allowed || next == null}
+                    onClick={() => onVersion(userId, next)} aria-label="Next version" title="Next version">
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </span>
+        )}
+        {msg.regenerated && <span className="px-1">regenerated</span>}
+        <span className="flex-1" />
+        <button type="button" className={`${ICON_BTN} ${SHOW}`} disabled={!allowed}
+                onClick={() => onRegenerate(userId)} aria-label="Regenerate this answer" title="Regenerate this answer">
+          <RefreshCw className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+    </>
+  );
+}
+
+function UserMessage({ msg, exchange }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const ref = useRef(null);
+  const allowed = !!exchange && canAct(msg, exchange.busy);
+
+  useEffect(() => {
+    if (!editing || !ref.current) return;
+    ref.current.focus();
+    ref.current.setSelectionRange(ref.current.value.length, ref.current.value.length);
+  }, [editing]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft, editing]);
+
+  const start = () => { setDraft(msg.text || ''); setEditing(true); };
+  const cancel = () => setEditing(false);
+  const save = () => {
+    if (!canSaveEdit(draft, msg.text)) return;
+    setEditing(false);
+    exchange.onEdit(msg.id, draft.trim());
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+    else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); save(); }
+  };
+
+  if (editing) {
     return (
       <div className="flex justify-end">
-        <p className="bg-raised rounded-card px-3.5 py-2.5 text-reading whitespace-pre-wrap max-w-[85%]">{msg.text}</p>
+        <div className="w-full max-w-[85%] flex flex-col items-end gap-2">
+          <textarea ref={ref} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} rows={2}
+                    aria-label="Edit your message"
+                    className="w-full resize-none rounded-card border border-line bg-raised px-3.5 py-2.5 text-reading focus:outline-none focus-visible:ring-2 focus-visible:ring-control" />
+          <div className="flex gap-2">
+            <button type="button" className="btn-ghost h-8" onClick={cancel}>Cancel</button>
+            <button type="button" className="btn-primary h-8 px-3" onClick={save} disabled={!canSaveEdit(draft, msg.text)}>Save</button>
+          </div>
+        </div>
       </div>
     );
   }
+  return (
+    <div className="group flex justify-end items-start gap-1">
+      {exchange && (
+        <button type="button" className={`${ICON_BTN} ${SHOW} flex-none`} disabled={!allowed} onClick={start}
+                aria-label="Edit this message" title="Edit this message">
+          <Pencil className="w-4 h-4" aria-hidden="true" />
+        </button>
+      )}
+      <div className="flex flex-col items-end max-w-[85%]">
+        <p className="bg-raised rounded-card px-3.5 py-2.5 text-reading whitespace-pre-wrap">{msg.text}</p>
+        {msg.edited && <span className="mt-1 px-1 text-small text-muted">edited</span>}
+      </div>
+    </div>
+  );
+}
+
+export default function Message({ msg, undoable = new Set(), redoable = new Set(), onUndo, onRedo, exchange }) {
+  if (msg.sender === 'user') return <UserMessage msg={msg} exchange={exchange} />;
   if (msg.pending) return <PendingAnswer msg={msg} />;
   if (msg.error) {
     return (
@@ -266,5 +367,5 @@ export default function Message({ msg, undoable = new Set(), redoable = new Set(
       </p>
     );
   }
-  return <AgentAnswer msg={msg} undoable={undoable} redoable={redoable} onUndo={onUndo} onRedo={onRedo} />;
+  return <AgentAnswer msg={msg} undoable={undoable} redoable={redoable} onUndo={onUndo} onRedo={onRedo} exchange={exchange} />;
 }

@@ -116,6 +116,29 @@ export const apiService = {
     }
   },
 
+  /**
+   * Edit a user message (`message` given) or regenerate its reply, and follow the run like streamMessage. The
+   * server answers 202 naming the two messages; handlers.onStart(started) is called first.
+   */
+  async streamExchange(conversationId, userMessageId, handlers, message = null) {
+    const turnId = newTurnId();
+    await realtime.ready();
+    const turn = followTurn(realtime, turnId, handlers, (id) => request(`/conversations/${id}/messages`));
+    try {
+      const base = `/conversations/${conversationId}/messages/${userMessageId}`;
+      const started = message == null
+        ? await request(`${base}/regenerate`, { method: 'POST', body: { turn_id: turnId } })
+        : await request(`${base}/edit`, { method: 'POST', body: { message, turn_id: turnId } });
+      handlers.onStart?.(started);
+      await turn.follow(started.conversation_id || conversationId);
+    } finally {
+      turn.stop();
+    }
+  },
+  async setMessageVersion(conversationId, userMessageId, version) {
+    return request(`/conversations/${conversationId}/messages/${userMessageId}/version`, { method: 'PUT', body: { version } });
+  },
+
   // ---------- conversations
   async getConversations() {
     return request('/conversations');

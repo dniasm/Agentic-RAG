@@ -308,3 +308,63 @@ def test_a_ticketed_socket_fetches_a_ticket_before_every_connect_and_a_plain_one
     assert result["denied"] == "denied" and result["retries"] == 0
     assert result["plainUrl"] == "ws://plain" and result["plainSync"] == 3
 
+
+# ---- edit / regenerate / versions (lib/versions.js)
+
+def test_regenerating_an_exchange_replaces_only_its_reply_and_keeps_later_messages():
+    url = (SRC / "lib" / "versions.js").as_uri()
+    result = node(f"""
+        const v = await import({json.dumps(url)});
+        const msgs = [
+          {{ id: 1, sender: 'user', text: 'q1' }}, {{ id: 2, sender: 'agent', text: 'a1', versionCount: 1, activeVersion: 1 }},
+          {{ id: 3, sender: 'user', text: 'q2' }}, {{ id: 4, sender: 'agent', text: 'a2' }},
+        ];
+        const started = v.startReplace(msgs, {{ userId: 1, assistantId: 2, text: 'q1 edited' }});
+        const pend = v.updatePendingReply(started, 2, (m) => ({{ ...m, draft: 'part' }}));
+        const done = v.finishReplace(pend, {{ userId: 1, assistantId: 2, version: 2, userText: 'q1 edited', kind: 'edit',
+                                              answer: {{ id: 2, sender: 'agent', text: 'new a1' }} }});
+        const failed = v.failReplace(started, {{ userId: 1, assistantId: 2, error: 'boom' }});
+        const regen = v.finishReplace(v.startReplace(msgs, {{ userId: 3, assistantId: 4 }}),
+                                      {{ userId: 3, assistantId: 4, version: null, kind: 'regenerate', answer: {{ id: 4, text: 'a2b' }} }});
+        console.log(JSON.stringify({{ started, pend: pend[1].draft, done, failed, regen,
+          uid: v.exchangeUserId(msgs, 4) }}));""")
+    s = result["started"]
+    assert [m["id"] for m in s] == [1, 2, 3, 4] and s[1]["pending"] and s[0]["text"] == "q1 edited"
+    assert s[2]["text"] == "q2" and s[3]["text"] == "a2"              # later exchanges untouched
+    assert result["pend"] == "part"
+    d = result["done"]
+    assert [m["id"] for m in d] == [1, 2, 3, 4] and d[1]["text"] == "new a1" and "pending" not in d[1]
+    assert d[0]["text"] == "q1 edited" and d[0]["edited"] and "previous" not in d[0]
+    assert (d[0]["activeVersion"], d[0]["versionCount"], d[1]["activeVersion"], d[1]["regenerated"]) == (2, 2, 2, True)
+    assert d[2]["text"] == "q2" and d[3]["text"] == "a2"
+    f = result["failed"]
+    assert f[0]["text"] == "q1" and f[1]["text"] == "a1" and f[1]["replaceError"] == "boom"
+    r = result["regen"]                                                # no version in the event: the newest one
+    assert r[3]["activeVersion"] == 2 and r[3]["versionCount"] == 2 and r[2]["text"] == "q2" and not r[2].get("edited")
+    assert result["uid"] == 3
+
+
+def test_version_flipping_and_when_the_buttons_are_disabled():
+    url = (SRC / "lib" / "versions.js").as_uri()
+    result = node(f"""
+        const v = await import({json.dumps(url)});
+        const a = {{ id: 2, versionCount: 3, activeVersion: 2 }};
+        const msgs = [{{ id: 1, text: 'v1' }}, {{ id: 2, text: 'r1' }}, {{ id: 3, text: 'later' }}];
+        const flipped = v.applyVersion(msgs, {{ id: 1, text: 'v3' }}, {{ id: 2, text: 'r3' }});
+        console.log(JSON.stringify({{
+          label: v.versionLabel(a), prev: v.stepVersion(a, -1), next: v.stepVersion(a, 1),
+          atStart: v.stepVersion({{ activeVersion: 1, versionCount: 3 }}, -1), atEnd: v.stepVersion({{ activeVersion: 3, versionCount: 3 }}, 1),
+          single: v.versionCount({{ id: 1 }}), flipped,
+          idle: v.canAct({{ id: 5 }}, false), busy: v.canAct({{ id: 5 }}, true), temp: v.canAct({{ id: 'u-123' }}, false),
+          pending: v.canAct({{ id: 5, pending: true }}, false),
+          saveEmpty: v.canSaveEdit('  ', 'x'), saveSame: v.canSaveEdit('x ', 'x'), saveNew: v.canSaveEdit('y', 'x'),
+          userText: [v.userTextFromFinal({{ user_message: {{ content: 'hi' }} }}), v.userTextFromFinal({{}})],
+          e409: v.replaceErrorText({{ status: 409 }}),
+        }}));""")
+    assert result["label"] == "2/3" and result["prev"] == 1 and result["next"] == 3
+    assert result["atStart"] is None and result["atEnd"] is None and result["single"] == 1
+    assert [m["text"] for m in result["flipped"]] == ["v3", "r3", "later"]
+    assert result["idle"] is True and result["busy"] is False and result["temp"] is False and result["pending"] is False
+    assert result["saveEmpty"] is False and result["saveSame"] is False and result["saveNew"] is True
+    assert result["userText"] == ["hi", None] and "Another answer" in result["e409"]
+
