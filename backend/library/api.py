@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from backend.api.dependencies import get_current_user
-from backend.library import auth, batch, catalog, config, export, library, naming
+from backend.library import auth, batch, catalog, config, export, library, naming, storage
 from backend.library.logs import event
 
 router = APIRouter(prefix="/library", tags=["Library"])
@@ -226,7 +226,7 @@ def redo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(curr
 def download(doc_id: str, inline: bool = False, user: dict = Depends(current_user)):
     """The stored file; inline=true shows it in the browser (the PDF preview) instead of downloading it."""
     doc = _own_doc(doc_id, user)
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     if not path.exists():
         raise HTTPException(404, "File not found")
     return FileResponse(path, filename=Path(doc["file_name"]).name,
@@ -240,7 +240,7 @@ PREVIEW_MAX_CHARS = 200_000
 def preview(doc_id: str, user: dict = Depends(current_user)):
     """The document's text for the preview window (a PDF is shown from /file?inline=true instead)."""
     doc = _own_doc(doc_id, user)
-    if not (config.LIBRARY_DIR / doc["file_name"]).exists():
+    if not (storage.local(doc["file_name"])).exists():
         raise HTTPException(404, "File not found")
     from backend.library import editing
     try:
@@ -255,7 +255,7 @@ def preview(doc_id: str, user: dict = Depends(current_user)):
 def download_pdf(doc_id: str, user: dict = Depends(current_user)):
     """The document as a PDF: a PDF as it is stored, any other document laid out from its text."""
     doc = _own_doc(doc_id, user)
-    if not (config.LIBRARY_DIR / doc["file_name"]).exists():
+    if not (storage.local(doc["file_name"])).exists():
         raise HTTPException(404, "File not found")
     if path := export.stored_pdf(doc):
         return FileResponse(path, filename=Path(doc["file_name"]).name, media_type="application/pdf")

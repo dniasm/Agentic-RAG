@@ -9,7 +9,7 @@ import logging
 import re
 from pathlib import Path
 
-from backend.library import config, editing
+from backend.library import config, editing, storage
 
 log = logging.getLogger(__name__)
 
@@ -110,7 +110,7 @@ def pdf_file_name(doc: dict) -> str:
 
 def stored_pdf(doc: dict) -> Path | None:
     """A document that is still a PDF is downloaded as it is."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     return path if doc["ext"] == ".pdf" and path.exists() else None
 
 
@@ -132,7 +132,7 @@ def page_count(doc: dict, loaded: int) -> int | None:
     never in a request."""
     if doc["ext"] == ".pdf":
         return loaded
-    if doc["ext"] == ".docx" and (pages := _word_pages(config.LIBRARY_DIR / doc["file_name"])):
+    if doc["ext"] == ".docx" and (pages := _word_pages(storage.local(doc["file_name"]))):
         return pages
     try:
         import pymupdf

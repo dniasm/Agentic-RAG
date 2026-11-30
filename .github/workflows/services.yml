@@ -24,7 +24,7 @@ jobs:
           - name: "conversation"
             tests: backend/tests/services/test_conversation_service.py
           - name: "memory"
-            tests: backend/tests/services/test_memory_service.py
+            tests: backend/tests/services/test_memory_service.py backend/tests/services/test_memory_vectors_remote.py
           - name: "document"
             tests: backend/tests/services/test_document_service.py backend/tests/services/test_document_catalog.py
     uses: ./.github/workflows/_python-tests.yml

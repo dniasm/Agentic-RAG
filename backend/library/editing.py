@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pymupdf
 
-from backend.library import catalog, config, embed_budget, library, pdf_edit, summaries, titles
+from backend.library import catalog, config, embed_budget, library, pdf_edit, storage, summaries, titles
 from backend.library.logs import event
 from backend.documents import rag
 
@@ -107,7 +107,7 @@ def _backup(doc: dict) -> Path:
     # after the highest number there, not the file count: a stray file must never make a name collide with a backup
     n = max((int(p.stem) for p in folder.iterdir() if p.stem.isdigit()), default=0) + 1
     target = folder / f"{n:03d}{doc['ext']}"
-    shutil.copy2(config.LIBRARY_DIR / doc["file_name"], target)
+    shutil.copy2(storage.local(doc["file_name"]), target)
     return target
 
 
@@ -129,7 +129,7 @@ def _preview(source: str, start: int, end: int, new: str) -> dict:
 
 def document_text(doc: dict) -> str:
     """The document's text as an edit sees it (a PDF: the text its Markdown copy would have)."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     if doc["ext"] == ".docx":
         import docx
         return "\n".join(p.text for p in _docx_paragraphs(docx.Document(str(path))))
@@ -156,7 +156,7 @@ def _looks_like_heading(line: str) -> bool:
 def outline(doc: dict) -> list[str]:
     """The document's headings, in order: Word heading styles, Markdown "#" lines, or (a PDF, plain text, or a file
     without either) lines that look like headings. At most OUTLINE_MAX."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     found: list[str] = []
     if doc["ext"] == ".docx":
         import docx
@@ -226,7 +226,7 @@ def _replace_in_paragraph(p, pattern: re.Pattern, new: str, remaining: int | Non
 
 def _match_texts(doc: dict) -> list[str]:
     """The texts an edit's pattern is matched in: a Word file's paragraphs, a PDF's text, a text file whole."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     if doc["ext"] == ".docx":
         import docx
         return [p.text for p in _docx_paragraphs(docx.Document(str(path)))]
@@ -364,7 +364,7 @@ def _apply(doc: dict, op: str, pattern: re.Pattern | None, text: str, replace_al
            info: dict | None = None) -> tuple[int, list]:
     """Write the edited file. Returns (how many places changed, previews of the first few). For a PDF, `info` gets
     how much of its layout changed (pdf_edit.replace)."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     tmp = path.with_name(path.name + ".tmp")
     changed, previews = 1, []
     if doc["ext"] == ".pdf":
@@ -422,7 +422,7 @@ def _reindex(doc: dict, safety: bool = False) -> dict:
     vector, so an edit embeds only the changed chunks (every embedded chunk is one Gemini request of the day). The new
     chunks are embedded before anything is written, so a failed embedding leaves the index untouched. The allowance is
     checked before the call (and refuses the whole change if the new chunks don't fit) and charged after it."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     result = rag.ingest(path, user_id=doc["owner"], doc_id=doc["id"], filename=doc["title"], file_name=doc["file_name"],
                         safety=safety)   # (safety: an undo or redo)
     return {"pages": result["pages"], "chunks": result["chunks"], "embedded": result["embedded"]}
@@ -445,7 +445,7 @@ def file_text(doc_id: str) -> dict:
         raise EditError("Document not found.")
     if doc["ext"] not in (".txt", ".md"):
         raise EditError("Only a text or Markdown file can be edited as a whole.")
-    data = (config.LIBRARY_DIR / doc["file_name"]).read_bytes()
+    data = (storage.local(doc["file_name"])).read_bytes()
     return {"text": _without_line_ends(_strict_text(data)), "sha256": rag.file_sha256(data)}
 
 
@@ -466,10 +466,11 @@ def rewrite(doc_id: str, text: str, sha256: str) -> dict:
 
 
 @library._exclusive
+@storage.synced
 def _rewrite_locked(doc_id: str, text: str, sha256: str) -> dict:
     doc = catalog.get_document(doc_id)
     if doc and doc["ext"] in (".txt", ".md"):
-        now = rag.file_sha256((config.LIBRARY_DIR / doc["file_name"]).read_bytes())
+        now = rag.file_sha256((storage.local(doc["file_name"])).read_bytes())
         if now != sha256:
             raise EditConflict("The document was changed since it was opened. Reopen it to see the change, then edit again.")
     return _edit_locked(doc_id, "rewrite", text=text)   # the same lock (re-entrant): the check and the save are one step
@@ -491,7 +492,7 @@ def refresh_expected(doc: dict, op: str, find: str, text: str, replace_all: bool
     text alone, before anything is touched, so the queue reserves tokens only for the edits that need them."""
     if doc["ext"] not in EDITABLE | {".pdf"}:
         return False                   # other types can't be edited
-    old = _plain_text(config.LIBRARY_DIR / doc["file_name"])
+    old = _plain_text(storage.local(doc["file_name"]))
     if op == "append":
         new = old.rstrip("\n") + "\n\n" + text
     else:
@@ -512,7 +513,7 @@ def undo_refresh_expected(doc: dict) -> bool:
         return False                   # nothing to undo: the task will say so without a model call
     if backup.suffix != doc["ext"]:
         return True                    # a converted PDF comes back: a different file
-    return changed_share(_plain_text(config.LIBRARY_DIR / doc["file_name"]), _plain_text(backup)) \
+    return changed_share(_plain_text(storage.local(doc["file_name"])), _plain_text(backup)) \
         >= config.SUMMARY_REFRESH_SHARE
 
 
@@ -523,7 +524,7 @@ def _finish(doc: dict, reloaded: dict, before: str | None = None, commit=None) -
     after the library lock is released (backend/library/summaries.py). `commit(fields)` stores the new fields in place
     of a plain update, so an undo, redo or edit can write them with its history record in one transaction. Returns
     whether a refresh was queued."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     data = path.read_bytes()
     from backend.library import export   # imported here: export imports this module
     fields = dict(sha256=rag.file_sha256(data), size_bytes=len(data),
@@ -542,6 +543,7 @@ def _finish(doc: dict, reloaded: dict, before: str | None = None, commit=None) -
 
 
 @library._exclusive
+@storage.synced
 def undo(doc_id: str, edit_id: int | None = None) -> dict:
     """Put back the document as it was before its most recent edit (one step at a time). With edit_id, only if that
     is still the most recent edit (checked under the same lock as the undo, so two clicks can't both pass)."""
@@ -556,13 +558,13 @@ def undo(doc_id: str, edit_id: int | None = None) -> dict:
     if edit_id is not None and last["id"] != edit_id:
         raise EditError("That edit was already undone, or a later edit came after it.")
     backup = _versions_dir(doc_id) / last["backup"]
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     if not backup.exists() or not path.exists():
         raise EditError("The saved earlier version is missing, so the edit can't be undone.")
     if backup.suffix != doc["ext"]:   # the edit converted the file (PDF to Markdown): the original comes back
         new_name = library.stored_name(doc["owner"], doc["title"], backup.suffix, exclude_doc=doc)
         doc = {**doc, "ext": backup.suffix, "file_name": new_name}
-    target = config.LIBRARY_DIR / doc["file_name"]
+    target = storage.local(doc["file_name"])
     before = _plain_text(path)
     current = backup.with_name("current" + path.suffix)
     shutil.copy2(path, current)
@@ -595,6 +597,7 @@ def undo(doc_id: str, edit_id: int | None = None) -> dict:
 
 
 @library._exclusive
+@storage.synced
 def redo(doc_id: str, edit_id: int | None = None) -> dict:
     """Bring back the edit undone most recently (Forward after Back). With edit_id, only if that is the one. A new
     edit since the undo ends the redo history, so there is then nothing to bring back."""
@@ -609,13 +612,13 @@ def redo(doc_id: str, edit_id: int | None = None) -> dict:
     if edit_id is not None and undone["id"] != edit_id:
         raise EditError("That edit can't be redone now: another edit was undone after it.")
     saved = _versions_dir(doc_id) / undone["redo"]
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     if not saved.exists() or not path.exists():
         raise EditError("The saved edited version is missing, so the edit can't be redone.")
     if undone["ext"] != doc["ext"]:   # the edit had converted the file (PDF to Markdown): that copy comes back
         new_name = library.stored_name(doc["owner"], doc["title"], undone["ext"], exclude_doc=doc)
         doc = {**doc, "ext": undone["ext"], "file_name": new_name}
-    target = config.LIBRARY_DIR / doc["file_name"]
+    target = storage.local(doc["file_name"])
     before = _plain_text(path)
     current = saved.with_name("current" + path.suffix)
     shutil.copy2(path, current)
@@ -668,7 +671,7 @@ def _conversion_text(doc: dict) -> str:
     """The text a PDF becomes when converted: the PDF editor's reading (its ToUnicode map: real dashes, words whole,
     the text the preview selects), unless indexing's reading (pypdf) has fewer letters it couldn't map; on a tie the
     editor's, since that is what a selection in the preview matches. Indexing's for a PDF the editor can't read."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     try:
         editor = pdf_edit.document_text(path)
     except Exception:
@@ -703,12 +706,13 @@ def edit(doc_id: str, op: str, *, find: str = "", text: str = "", replace_all: b
     then the edit itself (_edit_locked)."""
     doc = catalog.get_document(doc_id)
     if doc and doc.get("ext") == ".pdf":
-        pdf_edit.prefetch_fonts(config.LIBRARY_DIR / doc["file_name"])
+        pdf_edit.prefetch_fonts(storage.local(doc["file_name"]))
     return _edit_locked(doc_id, op, find=find, text=text, replace_all=replace_all, convert_pdf=convert_pdf,
                         loose=loose)
 
 
 @library._exclusive
+@storage.synced
 def _edit_locked(doc_id: str, op: str, *, find: str = "", text: str = "", replace_all: bool = False,
                  convert_pdf: bool = False, loose: bool = False) -> dict:
     """op = "replace" (find -> text) or "append" (text added at the end). Returns what happened.
@@ -755,7 +759,7 @@ def _edit_locked(doc_id: str, op: str, *, find: str = "", text: str = "", replac
 def _scanned_page_with(doc: dict, find: str) -> int | None:
     """The scanned page that holds `find`, if any: from the OCR cache only (this runs under the library lock, so it
     never starts an OCR run)."""
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     pattern = _pattern(find, ignore_case=True)
     pages, _ = rag.read_pages(path, scanned_cached_only=True)
     for page in pages:
@@ -775,7 +779,7 @@ def _edit(source: dict, doc: dict, op: str, find: str, text: str, replace_all: b
         if len(text) > MAX_REWRITE_CHARS:
             raise EditError(f"That text is too long to save here (limit {MAX_REWRITE_CHARS:,} characters).")
         # decoded as strictly as file_text opened it: a file can't pass one check and fail the other
-        if _without_line_ends(text) == _without_line_ends(_strict_text((config.LIBRARY_DIR / doc["file_name"]).read_bytes())):
+        if _without_line_ends(text) == _without_line_ends(_strict_text((storage.local(doc["file_name"])).read_bytes())):
             raise EditError("Nothing was changed.")
     elif op == "append":
         if not text.strip():
@@ -817,7 +821,7 @@ def _edit(source: dict, doc: dict, op: str, find: str, text: str, replace_all: b
                     "message": "The text appears in several places and nothing was changed. Ask the user whether to "
                                "change all of them, or which one (quote more of the surrounding text)."}
 
-    path = config.LIBRARY_DIR / doc["file_name"]
+    path = storage.local(doc["file_name"])
     if not path.exists():
         raise EditError("The stored file is missing.")
     if doc["ext"] == ".pdf" and op == "append":
