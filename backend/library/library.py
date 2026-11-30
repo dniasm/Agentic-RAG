@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from backend.library import catalog, config, limits, naming, titles
+from backend.library import catalog, config, limits, naming, storage, titles
 from backend.library.logs import event
 from backend.realtime.hub import hub
 from services.common.log import in_context
@@ -55,7 +55,19 @@ def _exclusive(fn):
 
 
 def _path(doc: dict) -> Path:
-    return config.LIBRARY_DIR / doc["file_name"]
+    return storage.local(doc["file_name"])   # fetched from the bucket if this machine doesn't have it
+
+
+def _relocate(old: Path, new: Path) -> None:
+    """Move a stored file on disk and in the bucket (the new copy is uploaded before the old one goes). If the bucket
+    can't be written, the file goes back and the error is raised."""
+    os.replace(old, new)
+    try:
+        storage.put(new)
+    except Exception:
+        os.replace(new, old)
+        raise
+    storage.remove(old)
 
 
 def _set_chunk_fields(doc_id: str, owner: str, **fields) -> None:
@@ -91,7 +103,7 @@ def _move_file(doc: dict, title: str) -> str:
     if new_name != doc["file_name"]:
         old = _path(doc)
         if old.exists():
-            os.replace(old, config.LIBRARY_DIR / new_name)
+            _relocate(old, config.LIBRARY_DIR / new_name)
     return new_name
 
 
@@ -131,6 +143,11 @@ def add_file(original_name: str, data: bytes, owner: str = config.OWNER,
     with WRITE_LOCK:
         file_name = stored_name(owner, provisional, ext)
         (config.LIBRARY_DIR / file_name).write_bytes(data)
+        try:
+            storage.put(config.LIBRARY_DIR / file_name)
+        except Exception:
+            (config.LIBRARY_DIR / file_name).unlink(missing_ok=True)
+            raise
         doc = catalog.add_document(title=provisional, original_name=original_name, file_name=file_name, ext=ext,
                                    sha256=digest, size_bytes=len(data), owner=owner,
                                    conversation_id=conversation_id)
@@ -219,8 +236,10 @@ def delete(doc_id: str) -> None:
     if not doc:
         raise LibraryError("Document not found.")
     rag.delete_document_vectors(doc["owner"], doc_id)
-    _path(doc).unlink(missing_ok=True)
+    (config.LIBRARY_DIR / doc["file_name"]).unlink(missing_ok=True)
     shutil.rmtree(config.DATA_DIR / "versions" / doc_id, ignore_errors=True)
+    storage.remove(config.LIBRARY_DIR / doc["file_name"])
+    storage.remove_versions(doc_id)
     catalog.delete_document(doc_id)
     event("deleted", doc=doc_id, title=doc["title"])
 
@@ -247,7 +266,7 @@ def rename(doc_id: str, new_title: str) -> dict:
             _set_chunk_fields(doc_id, doc["owner"], source=title, title=title, file_name=file_name)
     except Exception:
         if file_name != doc["file_name"]:  # put the file back so the catalog and disk still agree
-            os.replace(config.LIBRARY_DIR / file_name, _path(doc))
+            _relocate(config.LIBRARY_DIR / file_name, config.LIBRARY_DIR / doc["file_name"])
         raise
     catalog.update_document(doc_id, rename=(doc["title"], title, "user"), title=title, file_name=file_name)
     event("rename", doc=doc_id, old=doc["title"], new=title, file=file_name)
@@ -414,7 +433,7 @@ def give_legacy_library_to(user_id: str) -> int:
         new_name = stored_name(user_id, Path(doc["file_name"]).stem, doc["ext"])
         old = _path(doc)
         if old.exists():
-            os.replace(old, config.LIBRARY_DIR / new_name)
+            _relocate(old, config.LIBRARY_DIR / new_name)
         if doc["status"] == "indexed":
             _set_chunk_fields(doc["id"], config.OWNER, user_id=user_id, file_name=new_name)
         catalog.update_document(doc["id"], owner=user_id, file_name=new_name)

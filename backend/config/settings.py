@@ -186,6 +186,14 @@ class Settings(BaseSettings):
 
     # --- Document library (backend/library) ---
     library_data_dir: str = str(BACKEND_DIR / "data")   # library/<user_id>/, versions/, logs/, catalog
+    # S3-compatible object storage (Neon, R2, MinIO, AWS) for the library's files and their edit/undo versions. Empty
+    # s3_bucket: files stay on local disk. Logs stay local either way.
+    s3_endpoint_url: str = ""            # empty: AWS itself
+    s3_bucket: str = ""
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_region: str = "auto"
+    s3_prefix: str = ""                  # optional folder inside the bucket
     signup_code: str = ""                # needed for every sign-up after the first; empty: sign-ups closed
     # The first account needs the code too (set it where storage can be wiped, e.g. a free host with no disk: after
     # a wipe, whoever signed up first could otherwise take an ADMIN_USERNAMES name)

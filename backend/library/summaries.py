@@ -13,7 +13,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from backend.library import catalog, config, library, titles
+from backend.library import catalog, config, library, storage, titles
 from backend.library.logs import event
 from services.common.log import in_context
 
@@ -62,7 +62,7 @@ def _refresh(doc_id: str, sha: str) -> None:
     if not doc or doc["sha256"] != sha:
         return                         # changed (or removed) since: a newer refresh has its own job
     from backend.library import editing   # (imported here: editing imports this module)
-    text = editing._plain_text(config.LIBRARY_DIR / doc["file_name"])
+    text = editing._plain_text(storage.local(doc["file_name"]))
     others = [d["title"] for d in catalog.list_documents(owner=doc["owner"])
               if d["id"] != doc_id and d["status"] != "failed"]
     profile, written = titles.profile_document(doc["original_name"], text[: config.TITLE_SOURCE_CHARS], others)

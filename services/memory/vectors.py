@@ -1,5 +1,7 @@
 """The Memory service's episodes: short summaries of past exchanges, Voyage-embedded, in this service's own embedded
-Qdrant folder (not the orchestrator's: an embedded Qdrant can be opened by one process only).
+Qdrant folder (not the orchestrator's: an embedded Qdrant can be opened by one process only). With QDRANT_URL set
+(and no explicit path) the episodes go to that Qdrant server instead (Qdrant Cloud), in the memory collection, which is
+not the Document service's (settings.collection_name vs settings.voyage_memory_collection).
 
 Embedding reuses backend/memory/embeddings.py (the shared Voyage client and rate limit); the key comes from the
 environment / settings of this process.
@@ -32,11 +34,15 @@ def episode_id(user_id: str, text: str) -> str:
 
 class EpisodeStore:
     def __init__(self, path: str | Path | None = None, collection: str | None = None):
+        self.remote = not path and bool(settings.qdrant_url)
         self.path = Path(path) if path else default_path()
         self.collection = collection or settings.voyage_memory_collection
         self._lock = threading.RLock()   # the embedded client is not safe for concurrent writers
-        self.path.mkdir(parents=True, exist_ok=True)
-        self.client = QdrantClient(path=str(self.path))
+        if self.remote:
+            self.client = QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key or None)
+        else:
+            self.path.mkdir(parents=True, exist_ok=True)
+            self.client = QdrantClient(path=str(self.path))
         self._ensure_collection()
 
     def _ensure_collection(self) -> None:
@@ -50,11 +56,13 @@ class EpisodeStore:
                 if vectors.size != size:
                     raise ValueError(f"Collection '{name}' has vector size {vectors.size}; expected {size}. "
                                      "Use a new collection name or recreate the collection after backing up any data you need.")
-                return
-            self.client.create_collection(name, vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE))
-            for field in ("user_id", "conversation_id"):   # to filter by owner and conversation
+            else:
+                self.client.create_collection(name, vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE))
+            # a server needs an index on every payload field it filters on (searches by user, deletes by conversation);
+            # creating one that exists is harmless, and it also repairs a collection made without them
+            for field in ("user_id", "conversation_id"):
                 self.client.create_payload_index(name, field_name=field, field_schema=models.PayloadSchemaType.KEYWORD)
-            log.info("Created episode collection %s (%d dimensions)", name, size)
+            log.info("Episode collection %s ready (%d dimensions)", name, size)
 
     def store(self, user_id: str, text: str, kind: str, conversation_id: str | None) -> str:
         user_id, text = (user_id or "").strip(), (text or "").strip()
