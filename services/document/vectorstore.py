@@ -58,8 +58,7 @@ def _ensure_collection(client: QdrantClient) -> None:
         vectors = client.get_collection(name).config.params.vectors
         if not isinstance(vectors, dict) or DENSE not in vectors:
             raise RuntimeError(
-                f"Collection '{name}' uses the old single-vector layout. Run "
-                "`python -m backend.scripts.migrate_hybrid` or set COLLECTION_NAME to a new collection."
+                f"Collection '{name}' uses the old single-vector layout: set COLLECTION_NAME to a new collection."
             )
         size = vectors[DENSE].size
         if size != settings.embedding_dim:
@@ -177,14 +176,3 @@ def count(user_id: str | None = None, doc_id: str | None = None) -> int:
     with _lock:
         return client.count(settings.collection_name, count_filter=flt, exact=True).count
 
-
-def import_points(points: list[models.PointStruct]) -> int:
-    """Points exactly as given; ids already stored are left alone. Returns how many were created."""
-    client = get_client()
-    with _lock:
-        have = {str(r.id) for r in client.retrieve(settings.collection_name, ids=[p.id for p in points],
-                                                   with_payload=False, with_vectors=False)}
-        fresh = [p for p in points if str(p.id) not in have]
-        for i in range(0, len(fresh), 128):
-            client.upsert(settings.collection_name, points=fresh[i:i + 128], wait=True)
-    return len(fresh)

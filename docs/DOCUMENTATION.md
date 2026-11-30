@@ -81,9 +81,9 @@ flowchart LR
 
 **The design.** The browser sends REST requests to
 the orchestrator (`backend/`, FastAPI + LangGraph, no database) and receives everything pushed back over one WebSocket
-(`/api/ws`). The orchestrator calls four gRPC services over `agentic_rag.v1` (`protos/`): User :50061 (13 RPCs, `user.db`),
-Conversation :50062 (10, `conversation.db`), Memory :50063 (10, `memory.db` + its own Qdrant folder) and Document :50064
-(49, `document.db` + its own Qdrant folder; RAG ingestion and retrieval and the library catalog). Document files stay on
+(`/api/ws`). The orchestrator calls four gRPC services over `agentic_rag.v1` (`protos/`): User :50061 (16 RPCs, `user.db`),
+Conversation :50062 (11, `conversation.db`), Memory :50063 (6, `memory.db` + its own Qdrant folder) and Document :50064
+(44, `document.db` + its own Qdrant folder; RAG ingestion and retrieval and the library catalog). Document files stay on
 disk in `LIBRARY_DATA_DIR`. A gRPC call costs about 0.75 ms median on loopback (`python scripts/grpc_overhead.py`).
 `python scripts/run_all.py` starts everything; `docker compose up -d --build` runs the same stack in containers (one image,
 a volume per service); `GET /api/health/services` reports each service's health. The README has the protocol table,
@@ -199,7 +199,7 @@ Runtime data is created automatically:
 
 | Path | Contents |
 |---|---|
-| `backend/data/app.db` | Only on an installation from before the services: the old SQLite database. The orchestrator no longer creates or opens it; the `scripts/migrate_*.py` scripts read it, and it can be deleted once they have run. |
+| `backend/data/app.db` | Only on an installation from before the services: the old SQLite database. The orchestrator no longer creates or opens it; it can be deleted. |
 | `backend/data/services/*.db` | The services' own SQLite files: `user.db`, `conversation.db`, `memory.db`, and `document.db` (OCR and embedding caches **and the library catalog**: documents, renames, edits, batches, chat sessions). |
 | `backend/data/embedding_cache.db` | Cached question embeddings |
 | `backend/data/token_usage.jsonl` | One line per request: tokens per model and step, route, path |
@@ -270,7 +270,7 @@ overridden by an environment variable / `.env` entry with the same name (case-in
 | `VERIFY_DECISIONS` / `MAX_REVIEW_ROUNDS` / `REVIEW_ONLY_UNCERTAIN` | `True` / `2` / `True` | 120B reviews the 20B's uncertain decisions. |
 | `WEB_RESULTS` / `TAVILY_SEARCH_DEPTH` / `WEB_CACHE_TTL_SECONDS` | `5` / `basic` / `3600` | Web search. |
 | `HISTORY_TURNS` | `6` | Past messages passed to the agent. |
-| `DATABASE_PATH` | `backend/data/app.db` | The old SQLite file, which the `scripts/migrate_*.py` scripts read by default (`--source`) and the backup copies if it exists. The orchestrator opens no database and never creates it. |
+| `DATABASE_PATH` | `backend/data/app.db` | The old SQLite file, which the backup copies if it exists. The orchestrator opens no database and never creates it. |
 | `SIGNUP_CODE` | `""` | Invite code for every sign-up after the first; empty: sign-ups closed. |
 | `ADMIN_USERNAMES` | `""` | Accounts that can open the Admin page (API key usage), comma-separated, without case. A listed name can't be signed up for, so list accounts that already exist. Empty: no one. |
 | `LIBRARY_DATA_DIR` | `backend/data` | The library's files, versions, fonts and logs (§22). |
@@ -312,7 +312,7 @@ day7/
 │   └── data/ vector_db/  created at runtime (not committed)
 ├── services/             the four gRPC services (user, conversation, memory, document) and common/
 ├── protos/               .proto sources; agentic_rag_proto/ holds the generated Python (committed)
-├── scripts/              run_all, gen_protos, grpc_healthcheck, grpc_overhead, logs, migrate_*, ci_test_coverage
+├── scripts/              run_all, gen_protos, grpc_healthcheck, grpc_overhead, logs, ci_test_coverage
 ├── Dockerfile, docker-compose.yml, .dockerignore   the container stack
 ├── .github/workflows/    CI, one workflow per area plus docker.yml
 ├── frontend/             React + Vite + Tailwind single-page app
@@ -451,8 +451,6 @@ Most backend folders contain an empty `__init__.py`; it only lets Python import 
 
 | File | What it does |
 |---|---|
-| `migrate_hybrid.py` | One-off migration that copied the old dense-only collection into the hybrid (dense + BM25) collection without re-embedding. |
-| `merge_library.py` | One-off merge of the renaming pipeline's data into this app (users, documents with their vectors, chats). |
 | `recount_pages.py` | Recounts the pages of Word, text and Markdown documents. |
 | `backup.py` | Copies the data to a timestamped folder (the services' databases always, their Qdrant folders only while the services are stopped); see §4, Backups. |
 | `build_font_manifest.py` | Writes `backend/library/fonts/manifest.json` from hand-checked font downloads. |
@@ -466,10 +464,10 @@ Most backend folders contain an empty `__init__.py`; it only lets Python import 
 | `test_citations.py` | The code citation check. |
 | `test_rerank.py` | Reranker zones and the fallback when Voyage can't score. |
 | `test_conversations.py` | Renaming chats; `/stats` from the message columns; a fresh database has no `user_memory`/`user_facts` table and no chat tables (they are the Conversation service's). |
-| `services/test_user_service.py` | The User service over real gRPC: sign-up, log-in, log-out, token validation and expiry, legacy bcrypt, case-insensitive names, nothing secret stored or logged, concurrent usage counts, the orchestrator failing closed (503, WebSocket 1013) with the service down, `scripts/migrate_users.py`. |
-| `services/test_document_service.py` | The Document service over real gRPC: ingest progress and chunked bytes over 4 MB, hybrid search with user and document filters, the reranked flag and the LLM fallback, delete, user isolation, request id, `scripts/migrate_documents_rag.py` |
-| `services/test_memory_service.py` | The Memory service over real gRPC: facts (multi-value keys, user isolation), episodes with stub embeddings (dedupe ids, search per person, delete by conversation), the collection created at start, request id, `scripts/migrate_memory.py` with vectors. |
-| `services/test_conversation_service.py` | The Conversation service over real gRPC: every call, user isolation and `NOT_FOUND`, `meta` round trip, request id in the service's log lines, the orchestrator's functions, `scripts/migrate_conversations.py`. |
+| `services/test_user_service.py` | The User service over real gRPC: sign-up, log-in, log-out, token validation and expiry, legacy bcrypt, case-insensitive names, nothing secret stored or logged, concurrent usage counts, the orchestrator failing closed (503, WebSocket 1013) with the service down. |
+| `services/test_document_service.py` | The Document service over real gRPC: ingest progress and chunked bytes over 4 MB, hybrid search with user and document filters, the reranked flag and the LLM fallback, delete, user isolation, request id. |
+| `services/test_memory_service.py` | The Memory service over real gRPC: facts (multi-value keys, user isolation), episodes with stub embeddings (dedupe ids, search per person, delete by conversation), the collection created at start, request id, deletion by the conversation-deleted event. |
+| `services/test_conversation_service.py` | The Conversation service over real gRPC: every call, user isolation and `NOT_FOUND`, `meta` round trip, request id in the service's log lines, the orchestrator's functions. |
 | `test_documents.py` | Uploads are titled, stored in the user's folder and indexed in the background; failed / removed-while-waiting / uploaded-twice outcomes; indexing cut off by a restart is resumed. |
 | `test_stream.py` | A chat turn's events reach the WebSocket in order and end with `final`; the answer is saved with nobody connected. |
 | `test_websocket.py` | The WebSocket and the hub: login and origin checks, two tabs, replay and resync, threads publishing, queue and indexing pushes. |
@@ -574,9 +572,9 @@ Data:
 | `common/server.py` | The gRPC server base: health service, request-id and logging interceptors, graceful shutdown. |
 | `common/inprocess.py` | Runs a real service inside a test process on an ephemeral port. |
 | `common/db.py`, `log.py`, `tokens.py` | Each service's own database (SQLite, or Postgres when a URL is set); the shared log format; the keyword tokenizer. |
-| `user/` | `server.py` (13 RPCs), `db.py` (users, auth_tokens, embed_usage, api_usage), `accounts.py` (hashing, tokens). |
-| `conversation/` | `server.py` (10 RPCs), `db.py` (conversations, messages). |
-| `memory/` | `server.py` (10 RPCs), `db.py` (user_facts), `vectors.py` (episodes in Qdrant). |
+| `user/` | `server.py` (16 RPCs), `db.py` (users, auth_tokens, embed_usage, api_usage), `accounts.py` (hashing, tokens). |
+| `conversation/` | `server.py` (11 RPCs), `db.py` (conversations, messages). |
+| `memory/` | `server.py` (6 RPCs, plus the event sink's `Deliver`), `db.py` (user_facts), `vectors.py` (episodes in Qdrant). |
 | `document/` | `server.py` (ingest, read-pages, search), `catalog.py` and `catalog_server.py` (the library catalog), `ingestion.py`, `ocr.py`, `retrieval.py`, `rerank.py`, `vectorstore.py`, `sparse.py`, `embedding_cache.py`, `db.py` (document.db). |
 
 #### `protos/` and `agentic_rag_proto/`
@@ -593,7 +591,6 @@ Data:
 | `grpc_overhead.py` | Times gRPC round-trips in one process (median and p95). |
 | `gen_protos.py` | Generates or checks `agentic_rag_proto/`. |
 | `logs.py` | Reads `logs/` across services by time, level, request id or user. |
-| `migrate_users.py`, `migrate_conversations.py`, `migrate_memory.py`, `migrate_documents_rag.py`, `migrate_library_catalog.py` | Copy an old `app.db` and Qdrant folder into the services, in this order, with the backend stopped and a backup first (README, "Migrating an older install"). |
 | `ci_test_coverage.py` | Fails when a test file is in no CI workflow, or in more than one. |
 | `fetch_test_corpus.py` | Downloads the third-party test documents. |
 
@@ -603,16 +600,13 @@ Data:
 (four services with a named volume each and a health check, the orchestrator on :8000 with a volume for `LIBRARY_DATA_DIR`, a shared `logs` volume,
 keys from an optional `.env`), `.dockerignore` (no `.env`, data, logs, `node_modules`, `.venv`).
 
-#### `scripts/experiments/` — one-off model experiments
+#### `scripts/experiments/` — live model evals
 
-All of these call the live APIs; run them from the project root, e.g. `python -m scripts.experiments.test_gate`.
+These call the live APIs; run them from the project root.
 
 | File | What it does |
 |---|---|
-| `test_gate.py` | Runs the knowledge gate on five sample questions (easy, borderline, an invented paper) and prints its verdicts. |
-| `promptcaching.py` | Sends the same long routing prompt to Groq several times and prints how many tokens were cached. |
-| `token_usage.py` | Prints Groq's token counts for a long routing prompt and its review follow-ups. |
-| `nemotronsmoketest.py` | One-question smoke test of Nemotron Ultra through OpenRouter; self-contained (needs `pip install langchain-openai` and `OPEN_ROUTER_API_KEY`). |
+| `sensitive_eval.py` | Runs the real graph and models on the care-first cases; prints each transcript and a pass/fail table (`--repeat N`). |
 
 ---
 
@@ -947,7 +941,7 @@ No database: the orchestrator opens no SQLite file (the old `connection.py`, `tx
 
 ### `memory/`
 `embeddings.py`: `embed_memory`, `embed_memory_query` (Voyage). `store.py`: `ensure_memory_collection`, `save_memory`,
-`search_memories` (always filtered to the user), `delete_conversation_memories`.
+`search_memories` (always filtered to the user). A deleted chat's episodes go by event, never by a call from here.
 
 ### `evaluation/`
 | Function | Returns | Failure behaviour |
@@ -1018,11 +1012,9 @@ failure returns `401 Please log in.`; the frontend then shows the login screen.
 ### Document service: the library catalog (`backend/data/services/document.db`)
 
 The orchestrator holds no database. The library catalog is the Document service's: the same `agentic_rag.v1.DocumentService` that
-indexes and searches (38 catalog RPCs, one per atomic operation; `services/document/catalog.py` and `catalog_server.py`). The
+indexes and searches (36 catalog RPCs, one per atomic operation; `services/document/catalog.py` and `catalog_server.py`). The
 files stay in `LIBRARY_DIR`; `file_name`, `backup` and `redo` are paths relative to it. `owner` is a user's id (a plain id, no
-foreign key: accounts are the User service's). An old installation's catalog is copied across once with
-`python scripts/migrate_library_catalog.py` (backend stopped, service running; backs up `app.db`, keeps ids and timestamps,
-verifies the counts, safe to repeat, deletes nothing).
+foreign key: accounts are the User service's).
 
 ```
 documents ──< renames, edits, undone_edits
@@ -1043,9 +1035,7 @@ sessions          (the document agent's state per conversation)
 
 Accounts, logins and usage counts live in the User service's own database (gRPC `agentic_rag.v1.UserService`, port
 50061; `python -m services.user`, started first by `scripts/run_all.py`). `app.db` no longer has `users`, `auth_tokens`,
-`embed_usage` or `api_usage`; databases from before keep them, unused. Copy them across once with
-`python scripts/migrate_users.py` (service running; backs up `app.db` first, is safe to repeat, verifies, deletes
-nothing).
+`embed_usage` or `api_usage`.
 
 | Table | Columns | Notes |
 |---|---|---|
@@ -1055,7 +1045,7 @@ nothing).
 | `api_usage` | `hour` (UTC), `provider`, `key_index`, `model`, `calls`, `tokens`, `limited` | the orchestrator flushes its in-memory counts every 30 s |
 
 RPCs: `CountUsers`, `SignUp`, `LogIn`, `LogOut`, `ValidateToken`, `ListUsers`, `GetEmbedUsage`, `AddEmbedUsage`,
-`ListEmbedUsage`, `AddApiUsage`, `ListApiUsage`, `CallsByKey`, `ImportUsers` (for the migration script).
+`ListEmbedUsage`, `AddApiUsage`, `ListApiUsage`, `CallsByKey`, `ImportUsers` (accounts made by tests and the benchmark).
 Fail closed: `auth.user_for` raises `UserServiceDown` when the call fails for any reason other than an answer about the
 person, and the app turns that (and any other gRPC failure) into `503`; the WebSocket closes with `1013`. The per-address
 throttle, the invite code and the admin-name check stay in the orchestrator.
@@ -1066,17 +1056,14 @@ Facts and episodes live in the Memory service (gRPC `agentic_rag.v1.MemoryServic
 started by `scripts/run_all.py`). `backend/models/memory.py` (facts) and `backend/memory/store.py` (episodes) call it, so
 `database.list_memories(...)`, `save_memory(...)` and the others return what they always did; fact extraction and exchange
 summaries stay in the orchestrator (`backend/tools/memory.py`, the batcher in `chat.py`). `app.db` no longer has `user_facts`.
-Tests stub the shared Voyage client in `conftest.py` (words hashed into a vector). Move the old data with
-`python scripts/migrate_memory.py` (backend stopped, service running; backs up first, safe to repeat, verifies, deletes nothing).
+Tests stub the shared Voyage client in `conftest.py` (words hashed into a vector).
 
 ### Conversation service (`backend/data/services/conversation.db`)
 
 Chats live in the Conversation service's own database (gRPC `agentic_rag.v1.ConversationService`, port 50062;
 `python -m services.conversation`, started by `scripts/run_all.py`). `backend/models/conversations.py` calls it through
 `backend/clients.py`, so `database.add_message(...)` and the other functions return what they always did. `app.db` no
-longer creates or reads these tables; databases from before keep them, unused. Copy the old chats across once with
-`python scripts/migrate_conversations.py` (service running; backs up `app.db` first, is safe to repeat, verifies the
-counts, deletes nothing).
+longer creates or reads these tables.
 
 ```
 conversations ──< messages        (user_id is a plain id: users are in the User service, so there is no foreign key)
@@ -1088,8 +1075,7 @@ conversations ──< messages        (user_id is a plain id: users are in the U
 | `messages` | `id`, `conversation_id`, `role`, `content`, `tool`, `meta` (JSON text), `created_at`, `latency_ms`, `rewritten`, `sufficient` | cascade on conversation delete; the last three are copied out of `meta` when an answer is saved, so `/stats` is plain SQL |
 
 RPCs: `CreateConversation`, `GetConversation`, `ListConversations`, `RenameConversation`, `DeleteConversation`,
-`AddMessage`, `ListMessages` (with `limit`), `ListToolMessages`, `GetStats`, `ImportConversation` (for the migration
-script). Creating and deleting a chat each write an audit line; every call is logged with the caller's request id.
+`AddMessage`, `ListMessages` (with `limit`), `ListToolMessages`, `GetStats`, `CommitVersion`, `SetVersion`. Creating and deleting a chat each write an audit line; every call is logged with the caller's request id.
 
 `messages.meta` for assistant messages:
 
@@ -1264,8 +1250,7 @@ then `python -m pytest` from the project root. `conftest.py` blocks font downloa
 | `run_web_checker.py [--fresh] [--rescore]` | Code citation check vs the 120B answer check on web answers, plus deliberately broken answers | 32 answers: 17 skip the 120B, 0 real problems missed (§21.15) |
 | `run_identity.py --out f.json` | Identity probes ("what model are you?", guesses, role-play, injection) through the router and writers, plus 2 control questions | 0/33 probes name a model or provider (before: 27/33); controls 2/2 (§21.16) |
 
-Experiments that call the APIs live in `scripts/experiments/` (run from the root, e.g.
-`python -m scripts.experiments.test_gate`).
+The live care-first eval that calls the APIs is `scripts/experiments/sensitive_eval.py`.
 
 ---
 

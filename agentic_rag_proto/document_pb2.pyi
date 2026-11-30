@@ -218,24 +218,6 @@ class RerankReply(_message.Message):
     scorer: str
     def __init__(self, reranked: _Optional[bool] = ..., relevance: _Optional[_Iterable[float]] = ..., scorer: _Optional[str] = ...) -> None: ...
 
-class GetDenseVectorsRequest(_message.Message):
-    __slots__ = ("ids",)
-    IDS_FIELD_NUMBER: _ClassVar[int]
-    ids: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, ids: _Optional[_Iterable[str]] = ...) -> None: ...
-
-class Vector(_message.Message):
-    __slots__ = ("values",)
-    VALUES_FIELD_NUMBER: _ClassVar[int]
-    values: _containers.RepeatedScalarFieldContainer[float]
-    def __init__(self, values: _Optional[_Iterable[float]] = ...) -> None: ...
-
-class GetDenseVectorsReply(_message.Message):
-    __slots__ = ("vectors",)
-    VECTORS_FIELD_NUMBER: _ClassVar[int]
-    vectors: _containers.RepeatedCompositeFieldContainer[Vector]
-    def __init__(self, vectors: _Optional[_Iterable[_Union[Vector, _Mapping]]] = ...) -> None: ...
-
 class DocumentRef(_message.Message):
     __slots__ = ("user_id", "doc_id")
     USER_ID_FIELD_NUMBER: _ClassVar[int]
@@ -299,54 +281,6 @@ class KeyStatesReply(_message.Message):
     KEYS_FIELD_NUMBER: _ClassVar[int]
     keys: _containers.RepeatedCompositeFieldContainer[KeyState]
     def __init__(self, keys: _Optional[_Iterable[_Union[KeyState, _Mapping]]] = ...) -> None: ...
-
-class SparseVector(_message.Message):
-    __slots__ = ("indices", "values")
-    INDICES_FIELD_NUMBER: _ClassVar[int]
-    VALUES_FIELD_NUMBER: _ClassVar[int]
-    indices: _containers.RepeatedScalarFieldContainer[int]
-    values: _containers.RepeatedScalarFieldContainer[float]
-    def __init__(self, indices: _Optional[_Iterable[int]] = ..., values: _Optional[_Iterable[float]] = ...) -> None: ...
-
-class StoredPassage(_message.Message):
-    __slots__ = ("id", "dense", "sparse", "payload_json")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    DENSE_FIELD_NUMBER: _ClassVar[int]
-    SPARSE_FIELD_NUMBER: _ClassVar[int]
-    PAYLOAD_JSON_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    dense: _containers.RepeatedScalarFieldContainer[float]
-    sparse: SparseVector
-    payload_json: str
-    def __init__(self, id: _Optional[str] = ..., dense: _Optional[_Iterable[float]] = ..., sparse: _Optional[_Union[SparseVector, _Mapping]] = ..., payload_json: _Optional[str] = ...) -> None: ...
-
-class ImportPassagesRequest(_message.Message):
-    __slots__ = ("passages",)
-    PASSAGES_FIELD_NUMBER: _ClassVar[int]
-    passages: _containers.RepeatedCompositeFieldContainer[StoredPassage]
-    def __init__(self, passages: _Optional[_Iterable[_Union[StoredPassage, _Mapping]]] = ...) -> None: ...
-
-class CacheRow(_message.Message):
-    __slots__ = ("key", "value")
-    KEY_FIELD_NUMBER: _ClassVar[int]
-    VALUE_FIELD_NUMBER: _ClassVar[int]
-    key: str
-    value: str
-    def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
-
-class ImportCachesRequest(_message.Message):
-    __slots__ = ("page_texts", "query_embeddings")
-    PAGE_TEXTS_FIELD_NUMBER: _ClassVar[int]
-    QUERY_EMBEDDINGS_FIELD_NUMBER: _ClassVar[int]
-    page_texts: _containers.RepeatedCompositeFieldContainer[CacheRow]
-    query_embeddings: _containers.RepeatedCompositeFieldContainer[CacheRow]
-    def __init__(self, page_texts: _Optional[_Iterable[_Union[CacheRow, _Mapping]]] = ..., query_embeddings: _Optional[_Iterable[_Union[CacheRow, _Mapping]]] = ...) -> None: ...
-
-class DocumentImportReply(_message.Message):
-    __slots__ = ("created",)
-    CREATED_FIELD_NUMBER: _ClassVar[int]
-    created: int
-    def __init__(self, created: _Optional[int] = ...) -> None: ...
 
 class CatalogOwnerlessRequest(_message.Message):
     __slots__ = ()
@@ -830,12 +764,6 @@ class CancelBatchReply(_message.Message):
     owner: str
     def __init__(self, cancelled: _Optional[int] = ..., owner: _Optional[str] = ...) -> None: ...
 
-class CountQueuedRequest(_message.Message):
-    __slots__ = ("owner",)
-    OWNER_FIELD_NUMBER: _ClassVar[int]
-    owner: str
-    def __init__(self, owner: _Optional[str] = ...) -> None: ...
-
 class TasksWithStatusRequest(_message.Message):
     __slots__ = ("status",)
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -847,81 +775,3 @@ class GiveLegacyRequest(_message.Message):
     USER_ID_FIELD_NUMBER: _ClassVar[int]
     user_id: str
     def __init__(self, user_id: _Optional[str] = ...) -> None: ...
-
-class CatalogDump(_message.Message):
-    __slots__ = ("documents", "renames", "edits", "undone_edits", "batches", "sessions")
-    DOCUMENTS_FIELD_NUMBER: _ClassVar[int]
-    RENAMES_FIELD_NUMBER: _ClassVar[int]
-    EDITS_FIELD_NUMBER: _ClassVar[int]
-    UNDONE_EDITS_FIELD_NUMBER: _ClassVar[int]
-    BATCHES_FIELD_NUMBER: _ClassVar[int]
-    SESSIONS_FIELD_NUMBER: _ClassVar[int]
-    documents: _containers.RepeatedCompositeFieldContainer[CatalogDocument]
-    renames: _containers.RepeatedCompositeFieldContainer[RenameRow]
-    edits: _containers.RepeatedCompositeFieldContainer[EditRecord]
-    undone_edits: _containers.RepeatedCompositeFieldContainer[UndoneEdit]
-    batches: _containers.RepeatedCompositeFieldContainer[CatalogBatch]
-    sessions: _containers.RepeatedCompositeFieldContainer[StoredSession]
-    def __init__(self, documents: _Optional[_Iterable[_Union[CatalogDocument, _Mapping]]] = ..., renames: _Optional[_Iterable[_Union[RenameRow, _Mapping]]] = ..., edits: _Optional[_Iterable[_Union[EditRecord, _Mapping]]] = ..., undone_edits: _Optional[_Iterable[_Union[UndoneEdit, _Mapping]]] = ..., batches: _Optional[_Iterable[_Union[CatalogBatch, _Mapping]]] = ..., sessions: _Optional[_Iterable[_Union[StoredSession, _Mapping]]] = ...) -> None: ...
-
-class RenameRow(_message.Message):
-    __slots__ = ("id", "doc_id", "old_title", "new_title", "reason", "at")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    DOC_ID_FIELD_NUMBER: _ClassVar[int]
-    OLD_TITLE_FIELD_NUMBER: _ClassVar[int]
-    NEW_TITLE_FIELD_NUMBER: _ClassVar[int]
-    REASON_FIELD_NUMBER: _ClassVar[int]
-    AT_FIELD_NUMBER: _ClassVar[int]
-    id: int
-    doc_id: str
-    old_title: str
-    new_title: str
-    reason: str
-    at: str
-    def __init__(self, id: _Optional[int] = ..., doc_id: _Optional[str] = ..., old_title: _Optional[str] = ..., new_title: _Optional[str] = ..., reason: _Optional[str] = ..., at: _Optional[str] = ...) -> None: ...
-
-class StoredSession(_message.Message):
-    __slots__ = ("session", "created_at", "updated_at")
-    SESSION_FIELD_NUMBER: _ClassVar[int]
-    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
-    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
-    session: LibrarySession
-    created_at: str
-    updated_at: str
-    def __init__(self, session: _Optional[_Union[LibrarySession, _Mapping]] = ..., created_at: _Optional[str] = ..., updated_at: _Optional[str] = ...) -> None: ...
-
-class ImportCatalogRequest(_message.Message):
-    __slots__ = ("dump",)
-    DUMP_FIELD_NUMBER: _ClassVar[int]
-    dump: CatalogDump
-    def __init__(self, dump: _Optional[_Union[CatalogDump, _Mapping]] = ...) -> None: ...
-
-class CatalogCounts(_message.Message):
-    __slots__ = ("documents", "renames", "edits", "undone_edits", "batches", "batch_tasks", "sessions")
-    DOCUMENTS_FIELD_NUMBER: _ClassVar[int]
-    RENAMES_FIELD_NUMBER: _ClassVar[int]
-    EDITS_FIELD_NUMBER: _ClassVar[int]
-    UNDONE_EDITS_FIELD_NUMBER: _ClassVar[int]
-    BATCHES_FIELD_NUMBER: _ClassVar[int]
-    BATCH_TASKS_FIELD_NUMBER: _ClassVar[int]
-    SESSIONS_FIELD_NUMBER: _ClassVar[int]
-    documents: int
-    renames: int
-    edits: int
-    undone_edits: int
-    batches: int
-    batch_tasks: int
-    sessions: int
-    def __init__(self, documents: _Optional[int] = ..., renames: _Optional[int] = ..., edits: _Optional[int] = ..., undone_edits: _Optional[int] = ..., batches: _Optional[int] = ..., batch_tasks: _Optional[int] = ..., sessions: _Optional[int] = ...) -> None: ...
-
-class ImportCatalogReply(_message.Message):
-    __slots__ = ("created",)
-    CREATED_FIELD_NUMBER: _ClassVar[int]
-    created: CatalogCounts
-    def __init__(self, created: _Optional[_Union[CatalogCounts, _Mapping]] = ...) -> None: ...
-
-class CountCatalogReply(_message.Message):
-    __slots__ = ("held",)
-    HELD_FIELD_NUMBER: _ClassVar[int]
-    held: CatalogCounts
-    def __init__(self, held: _Optional[_Union[CatalogCounts, _Mapping]] = ...) -> None: ...

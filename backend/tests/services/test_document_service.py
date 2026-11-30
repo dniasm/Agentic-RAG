@@ -1,11 +1,9 @@
 """The Document service (RAG half) through its real gRPC server, which the root conftest.py runs for the whole test
 session in this process (its own Qdrant folder and document.db in the temporary data folder, Gemini and Voyage stubbed),
-the orchestrator's client on top of it, and scripts/migrate_documents_rag.py."""
+the orchestrator's client on top of it."""
 import hashlib
-import importlib.util
 import logging
 import math
-import sys
 import time
 import uuid
 from pathlib import Path
@@ -20,18 +18,6 @@ from services.common.log import REQUEST_ID_HEADER, get_request_id, request_id_sc
 from services.common.tokens import tokenize
 from services.document import embedding_cache, ingestion, rerank
 
-ROOT = Path(__file__).resolve().parents[3]
-
-
-def _load_migrate():
-    spec = importlib.util.spec_from_file_location("migrate_documents_rag", ROOT / "scripts" / "migrate_documents_rag.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module   # dataclasses look their module up here
-    spec.loader.exec_module(module)
-    return module
-
-
-migrate = _load_migrate()
 
 
 def fake_vector(text: str) -> list[float]:
@@ -259,14 +245,6 @@ def test_set_chunk_fields_changes_the_metadata_without_embedding(tmp_path, ids, 
     assert point.payload["metadata"]["title"] == "New title" and point.payload["metadata"]["file_name"] == "new.txt"
 
 
-def test_dense_vectors_of_stored_passages(tmp_path, ids):
-    user = ids()
-    index(tmp_path, user, ids("d"), GDPR)
-    hit = search(user, "data controllers")["passages"][0]
-    vector, missing = rag.dense_vectors([hit["id"], str(uuid.uuid4())])
-    assert len(vector) == settings.embedding_dim and missing is None
-
-
 def test_read_pages_returns_the_text_a_file_is_indexed_from(tmp_path):
     pages, count = rag.read_pages(write(tmp_path, "r.txt", "Some  text\n\n\n\nhere"))
     assert count == 1 and pages == [{"page": None, "text": "Some text\n\nhere", "ocr": False}]
@@ -304,59 +282,3 @@ def test_the_request_id_reaches_the_services_log_lines(stub, tmp_path, ids):
     assert [rid for m, rid in seen if "DocumentService/Ingest ->" in m] == ["orch-doc-9"]
     assert [rid for m, rid in seen if "DocumentService/Search ->" in m] == ["orch-doc-9"]
     assert [rid for m, rid in seen if "CountPassages ->" in m] == ["trace-doc-1"]
-
-
-# ---------------------------------------------------------------------------------------------------- migration
-def make_source(tmp_path, points: int = 3):
-    """An orchestrator-style embedded Qdrant folder with hybrid points, and its two cache files."""
-    import json
-    import sqlite3
-    from qdrant_client import QdrantClient, models
-    from services.document import sparse, vectorstore
-    folder = tmp_path / "old" / "qdrant_data"
-    client = QdrantClient(path=str(folder))
-    client.create_collection(settings.collection_name,
-                             vectors_config={vectorstore.DENSE: models.VectorParams(size=settings.embedding_dim,
-                                                                                   distance=models.Distance.COSINE)},
-                             sparse_vectors_config={vectorstore.SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)})
-    user = f"mig-{uuid.uuid4().hex[:8]}"
-    texts = [f"migrated passage {i} about quokkas{i} and wombats" for i in range(points)]
-    client.upsert(settings.collection_name, wait=True, points=[models.PointStruct(
-        id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{user}:{i}")),
-        vector={vectorstore.DENSE: fake_vector(t), vectorstore.SPARSE: sparse.document_vector(t)},
-        payload={"page_content": t, "metadata": {"user_id": user, "doc_id": "migdoc", "source": "Old", "page": None,
-                                                 "chunk_index": i}}) for i, t in enumerate(texts)])
-    client.close()
-    data = tmp_path / "old"
-    with sqlite3.connect(data / "ocr_cache.db") as c:
-        c.execute("CREATE TABLE page_text (key TEXT PRIMARY KEY, text TEXT NOT NULL)")
-        c.execute("INSERT INTO page_text VALUES (?, ?)", (f"page-{user}", "scanned words"))
-    with sqlite3.connect(data / "embedding_cache.db") as c:
-        c.execute("CREATE TABLE query_embeddings (key TEXT PRIMARY KEY, vector TEXT NOT NULL)")
-        c.execute("INSERT INTO query_embeddings VALUES (?, ?)", (f"q-{user}", json.dumps(fake_vector("old question"))))
-    return folder, data, user, texts
-
-
-def test_migration_copies_passages_and_caches_verifies_and_can_be_repeated(tmp_path):
-    from backend.clients import get_clients
-    qdrant, data, user, texts = make_source(tmp_path)
-    address = get_clients().addresses["document"]
-    before = rag.count_passages()
-    report = migrate.migrate(qdrant, data, address, backup_dest=tmp_path / "backups")
-    assert report.ok, report.checks
-    assert report.created == {"passages": 3, "caches": 2} and (report.passages, report.page_texts) == (3, 1)
-    assert rag.count_passages() == before + 3
-    assert (report.backup / "qdrant_data").is_dir() and (report.backup / "ocr_cache.db").is_file()
-    again = migrate.migrate(qdrant, data, address, backup_dest=None)
-    assert again.ok and again.created == {"passages": 0, "caches": 0}
-    assert rag.count_passages() == before + 3
-    found = search(user, "quokkas1 wombats")["passages"]     # searchable: dense and keyword vectors both arrived
-    assert found[0]["content"] == texts[1] and found[0]["bm25_rank"] is not None and found[0]["dense_rank"] is not None
-    from services.document import embedding_cache as cache
-    assert cache.lookup(f"q-{user}") is not None
-    assert qdrant.is_dir()   # the source is untouched
-
-
-def test_migration_refuses_when_there_is_nothing_to_copy(tmp_path):
-    with pytest.raises(migrate.MigrationError, match="nothing to copy"):
-        migrate.migrate(tmp_path / "none", tmp_path, "localhost:1", backup_dest=None)

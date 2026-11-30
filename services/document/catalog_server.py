@@ -229,10 +229,6 @@ class CatalogMixin:
         t = await self._run(context, catalog.next_queued_task)
         return pb.OptionalTask(task=task_pb(t) if t else None)
 
-    async def ClaimNextTask(self, request, context):
-        t = await self._run(context, catalog.claim_next_task)
-        return pb.OptionalTask(task=task_pb(t) if t else None)
-
     async def GetTask(self, request, context):
         t = await self._run(context, catalog.get_task, request.task_id)
         return pb.OptionalTask(task=task_pb(t) if t else None)
@@ -250,9 +246,6 @@ class CatalogMixin:
             reply.owner = owner
         return reply
 
-    async def CountQueuedTasks(self, request, context):
-        return pb.CountReply(count=await self._run(context, catalog.count_queued_tasks, optional(request, "owner")))
-
     async def TasksWithStatus(self, request, context):
         rows = await self._run(context, catalog.tasks_with_status, request.status)
         return pb.TaskList(tasks=[task_pb(t) for t in rows])
@@ -266,45 +259,3 @@ class CatalogMixin:
             catalog.give_legacy_chats_and_batches_to(request.user_id)
         await self._run(context, give)
         return pb.DeleteReply()
-
-    # ---------------------------------------------------------------- migration
-    async def ImportCatalog(self, request, context):
-        d = request.dump
-
-        def rows():
-            def doc(m):
-                row = {"id": m.id, "title": m.title, "original_name": m.original_name, "file_name": m.file_name,
-                       "ext": m.ext, "sha256": m.sha256, "original_sha256": optional(m, "original_sha256"),
-                       "size_bytes": m.size_bytes, "pages": optional(m, "pages"), "chunks": optional(m, "chunks"),
-                       "summary": m.summary, "keywords": m.keywords_json or "[]", "owner": m.owner, "status": m.status,
-                       "error": optional(m, "error"), "created_at": m.created_at, "updated_at": m.updated_at}
-                return row
-
-            def task(m):
-                return {"id": m.id, "batch_id": m.batch_id, "position": m.position, "instruction": m.instruction,
-                        "payload": optional(m, "payload_json"), "checkpoint": optional(m, "checkpoint_json"),
-                        "status": m.status, "reply": m.reply, "actions": m.actions_json or "[]", "tokens": m.tokens,
-                        "started_at": optional(m, "started_at"), "finished_at": optional(m, "finished_at")}
-
-            return {
-                "documents": [doc(m) for m in d.documents],
-                "renames": [{"id": m.id, "doc_id": m.doc_id, "old_title": m.old_title, "new_title": m.new_title,
-                             "reason": m.reason, "at": m.at} for m in d.renames],
-                "edits": [{"id": m.id, "doc_id": m.doc_id, "operation": m.operation, "detail": m.detail,
-                           "backup": m.backup, "at": m.at} for m in d.edits],
-                "undone_edits": [{k: getattr(m, k) for k in ("id", "doc_id", "operation", "detail", "backup", "redo",
-                                                             "ext", "at", "undone_at", "undo_order")}
-                                 for m in d.undone_edits],
-                "batches": [{"id": m.id, "session_id": m.session_id, "owner": m.owner, "created_at": m.created_at}
-                            for m in d.batches],
-                "batch_tasks": [task(t) for b in d.batches for t in b.tasks],
-                "sessions": [{"id": m.session.id, "turn": m.session.turn, "llm_messages": m.session.llm_messages_json,
-                              "display": m.session.display_json, "guard": m.session.guard_json,
-                              "owner": optional(m.session, "owner") or catalog.OWNER, "created_at": m.created_at,
-                              "updated_at": m.updated_at} for m in d.sessions],
-            }
-        made = await self._run(context, lambda: catalog.import_rows(rows()))
-        return pb.ImportCatalogReply(created=pb.CatalogCounts(**made))
-
-    async def CountCatalog(self, request, context):
-        return pb.CountCatalogReply(held=pb.CatalogCounts(**await self._run(context, catalog.counts)))

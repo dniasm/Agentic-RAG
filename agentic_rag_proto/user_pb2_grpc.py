@@ -227,7 +227,7 @@ class UserServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ImportUsers(self, request, context):
-        """Idempotent bulk copy for scripts/migrate_users.py (and tests): rows keep their ids and timestamps; ones already
+        """Idempotent bulk copy (tests and the benchmark make accounts with it): rows keep their ids and timestamps; ones already
         there (same id, or for a user the same name without regard to case) are left as they are.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)

@@ -1,13 +1,9 @@
 """The User service through its real gRPC server (in this process, its own database in a temporary folder), the
-orchestrator's failing closed when it is unreachable, and scripts/migrate_users.py."""
+orchestrator's failing closed when it is unreachable."""
 import base64
 import hashlib
-import importlib.util
 import logging
-import sqlite3
-import sys
 import threading
-from pathlib import Path
 
 import bcrypt
 import grpc
@@ -21,19 +17,7 @@ from services.user import accounts
 from services.user import db as store
 from services.user.server import build_service
 
-ROOT = Path(__file__).resolve().parents[3]
 PASSWORD = "correct horse battery"
-
-
-def _load_migrate():
-    spec = importlib.util.spec_from_file_location("migrate_users", ROOT / "scripts" / "migrate_users.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module   # dataclasses look their module up here
-    spec.loader.exec_module(module)
-    return module
-
-
-migrate = _load_migrate()
 
 
 @pytest.fixture
@@ -198,17 +182,6 @@ def test_api_usage_adds_per_hour_provider_key_and_model(stub):
     assert dict(by_key) == {0: 6}
 
 
-def test_import_is_repeatable_and_reports_a_name_clash(stub):
-    users = [pb.ImportedUser(id="a1", username="Alice", password_hash="x", created_at="t1"),
-             pb.ImportedUser(id="b1", username="bob", password_hash="x", created_at="t2")]
-    first = stub.ImportUsers(pb.ImportUsersRequest(users=users), timeout=20)
-    again = stub.ImportUsers(pb.ImportUsersRequest(users=users), timeout=20)
-    assert first.users_created == 2 and again.users_created == 0 and not again.skipped_users
-    clash = stub.ImportUsers(pb.ImportUsersRequest(users=[
-        pb.ImportedUser(id="a2", username="ALICE", password_hash="x", created_at="t3")]), timeout=20)
-    assert clash.users_created == 0 and clash.skipped_users[0].startswith("a2:")
-
-
 # ---------------------------------------------------------------- the orchestrator when the service is down
 @pytest.fixture
 def service_down(monkeypatch):
@@ -294,76 +267,6 @@ def test_user_for_raises_instead_of_answering_none_when_the_service_is_down(serv
     from backend.library import embed_budget
     with pytest.raises(grpc.RpcError):
         embed_budget.used("u1")
-
-
-# ---------------------------------------------------------------- migration
-def make_source(path: Path, with_usage: bool = True) -> Path:
-    with sqlite3.connect(path) as con:
-        con.executescript("""
-            CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE,
-                password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
-            CREATE TABLE auth_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL);
-            CREATE TABLE embed_usage (day TEXT NOT NULL, user_id TEXT NOT NULL, chunks INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (day, user_id));
-            CREATE TABLE api_usage (hour TEXT NOT NULL, provider TEXT NOT NULL, key_index INTEGER NOT NULL,
-                model TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0,
-                limited INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, provider, key_index, model));
-        """)
-        con.execute("INSERT INTO users VALUES ('u1', 'alice', ?, '2026-01-01T00:00:00+00:00')", (day7_hash(PASSWORD),))
-        con.execute("INSERT INTO users VALUES ('u2', 'bob', ?, '2026-01-02T00:00:00+00:00')",
-                    (accounts.hash_password(PASSWORD),))
-        con.execute("INSERT INTO auth_tokens VALUES (?, 'u1', '2026-11-01T00:00:00+00:00', '2099-01-01T00:00:00+00:00')",
-                    (hashlib.sha256(b"alice-cookie").hexdigest(),))
-        con.execute("INSERT INTO auth_tokens VALUES ('dead', 'ghost', 't', '2099-01-01T00:00:00+00:00')")
-        if with_usage:
-            con.execute("INSERT INTO embed_usage VALUES ('2026-11-25', 'u1', 40)")
-            con.execute("INSERT INTO api_usage VALUES ('2026-11-25T09', 'groq', 0, 'llama', 7, 900, 1)")
-    return path
-
-
-def test_migration_copies_verifies_and_is_safe_to_repeat(running, stub, tmp_path):
-    source = make_source(tmp_path / "app.db")
-    report = migrate.migrate(source, running.address, tmp_path / "backups")
-    assert report.ok, report.checks
-    assert report.created == {"users": 2, "tokens": 1, "embed_usage": 1, "api_usage": 1}
-    assert report.backup and (report.backup / "app.db").is_file()
-    assert any("ghost" in line or "logins of accounts" in line for line in report.skipped)
-    # the old cookie still works, the old passwords still log in, usage is there
-    assert who(stub, "alice-cookie").user.id == "u1"
-    assert stub.LogIn(pb.LogInRequest(username="alice", password=PASSWORD), timeout=20).user.id == "u1"
-    assert stub.LogIn(pb.LogInRequest(username="bob", password=PASSWORD), timeout=20).user.id == "u2"
-    assert stub.GetEmbedUsage(pb.GetEmbedUsageRequest(day="2026-11-25", user_id="u1"), timeout=5).chunks == 40
-    assert stub.CallsByKey(pb.CallsByKeyRequest(provider="groq", since_hour="2026-11-25T00"), timeout=5).calls[0] == 7
-    again = migrate.migrate(source, running.address, tmp_path / "backups2")   # a second run copies nothing
-    assert again.ok and again.created == {"users": 0, "tokens": 0, "embed_usage": 0, "api_usage": 0}
-    assert stub.GetEmbedUsage(pb.GetEmbedUsageRequest(day="2026-11-25", user_id="u1"), timeout=5).chunks == 40
-    with sqlite3.connect(source) as con:   # the source is untouched
-        assert con.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 2
-
-
-def test_migration_fails_when_a_name_is_already_another_account(running, stub, tmp_path):
-    sign_up(stub, "Alice")   # made in the service before the migration, under another id
-    report = migrate.migrate(make_source(tmp_path / "app.db"), running.address, None)
-    assert not report.ok and any("u1" in line for line in report.skipped)
-    assert report.created["users"] == 1   # bob still came over
-
-
-def test_migration_works_without_usage_tables_and_refuses_what_it_cannot_use(running, tmp_path):
-    only_users = tmp_path / "users-only.db"
-    with sqlite3.connect(only_users) as con:
-        con.execute("CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, "
-                    "password_hash TEXT NOT NULL, created_at TEXT NOT NULL)")
-        con.execute("INSERT INTO users VALUES ('u1', 'alice', 'x', 't')")
-    assert migrate.migrate(only_users, running.address, None).ok
-    with pytest.raises(migrate.MigrationError, match="no database"):
-        migrate.migrate(tmp_path / "missing.db", running.address, None)
-    empty = tmp_path / "empty.db"
-    sqlite3.connect(empty).close()
-    with pytest.raises(migrate.MigrationError, match="nothing to migrate"):
-        migrate.migrate(empty, running.address, None)
-    with pytest.raises(migrate.MigrationError, match="User service"):
-        migrate.migrate(only_users, "localhost:1", None)
 
 
 def test_a_flush_that_cant_reach_the_service_warns_once_and_keeps_the_counts(service_down, caplog):

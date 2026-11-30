@@ -79,11 +79,6 @@ class ConversationServiceStub:
                 request_serializer=agentic__rag__proto_dot_conversation__pb2.GetStatsRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_conversation__pb2.Stats.FromString,
                 _registered_method=True)
-        self.ImportConversation = channel.unary_unary(
-                '/agentic_rag.v1.ConversationService/ImportConversation',
-                request_serializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationReply.FromString,
-                _registered_method=True)
         self.CommitVersion = channel.unary_unary(
                 '/agentic_rag.v1.ConversationService/CommitVersion',
                 request_serializer=agentic__rag__proto_dot_conversation__pb2.CommitVersionRequest.SerializeToString,
@@ -160,14 +155,6 @@ class ConversationServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ImportConversation(self, request, context):
-        """Idempotent bulk copy for scripts/migrate_conversations.py: rows keep their ids and timestamps; ones already
-        there are left alone.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def CommitVersion(self, request, context):
         """Edit a user message or regenerate its reply: saves the new version of that exchange (user text + reply) and makes
         it the active one, copying it into the exchange's two message rows. The first call also records the exchange as
@@ -232,11 +219,6 @@ def add_ConversationServiceServicer_to_server(servicer, server):
                     servicer.GetStats,
                     request_deserializer=agentic__rag__proto_dot_conversation__pb2.GetStatsRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_conversation__pb2.Stats.SerializeToString,
-            ),
-            'ImportConversation': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportConversation,
-                    request_deserializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationReply.SerializeToString,
             ),
             'CommitVersion': grpc.unary_unary_rpc_method_handler(
                     servicer.CommitVersion,
@@ -492,33 +474,6 @@ class ConversationService:
             '/agentic_rag.v1.ConversationService/GetStats',
             agentic__rag__proto_dot_conversation__pb2.GetStatsRequest.SerializeToString,
             agentic__rag__proto_dot_conversation__pb2.Stats.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ImportConversation(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.ConversationService/ImportConversation',
-            agentic__rag__proto_dot_conversation__pb2.ImportConversationRequest.SerializeToString,
-            agentic__rag__proto_dot_conversation__pb2.ImportConversationReply.FromString,
             options,
             channel_credentials,
             insecure,

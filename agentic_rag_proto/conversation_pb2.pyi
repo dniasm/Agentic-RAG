@@ -161,22 +161,6 @@ class Stats(_message.Message):
     avg_latency_ms: int
     def __init__(self, conversations: _Optional[int] = ..., queries: _Optional[int] = ..., by_tool: _Optional[_Mapping[str, int]] = ..., queries_rewritten: _Optional[int] = ..., answers_evaluated: _Optional[int] = ..., answers_sufficient: _Optional[int] = ..., avg_latency_ms: _Optional[int] = ...) -> None: ...
 
-class ImportConversationRequest(_message.Message):
-    __slots__ = ("conversation", "messages")
-    CONVERSATION_FIELD_NUMBER: _ClassVar[int]
-    MESSAGES_FIELD_NUMBER: _ClassVar[int]
-    conversation: Conversation
-    messages: _containers.RepeatedCompositeFieldContainer[Message]
-    def __init__(self, conversation: _Optional[_Union[Conversation, _Mapping]] = ..., messages: _Optional[_Iterable[_Union[Message, _Mapping]]] = ...) -> None: ...
-
-class ImportConversationReply(_message.Message):
-    __slots__ = ("conversation_created", "messages_created")
-    CONVERSATION_CREATED_FIELD_NUMBER: _ClassVar[int]
-    MESSAGES_CREATED_FIELD_NUMBER: _ClassVar[int]
-    conversation_created: bool
-    messages_created: int
-    def __init__(self, conversation_created: _Optional[bool] = ..., messages_created: _Optional[int] = ...) -> None: ...
-
 class CommitVersionRequest(_message.Message):
     __slots__ = ("user_id", "conversation_id", "user_message_id", "kind", "user_content", "assistant_content", "tool", "meta_json", "assistant_message_id")
     USER_ID_FIELD_NUMBER: _ClassVar[int]

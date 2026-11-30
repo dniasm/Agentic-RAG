@@ -1,8 +1,7 @@
 """Remembered facts about a user: key -> many values.
 
 They live in the Memory service (services/memory/, its own memory.db); these functions call it over gRPC
-(backend/clients.py) and return the same dicts the old SQL did, so every caller is unchanged. app.db has no facts
-table any more (scripts/migrate_memory.py copies an old one, and the older user_memory table, into the service).
+(backend/clients.py) and return the same dicts the old SQL did, so every caller is unchanged.
 """
 from functools import partial
 

@@ -122,14 +122,6 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
     async def GetStats(self, request, context):
         return pb.Stats(**await self._run(context, store.user_stats, request.user_id))
 
-    async def ImportConversation(self, request, context):
-        c = request.conversation
-        conv = {"id": c.id, "user_id": c.user_id, "title": c.title, "created_at": c.created_at,
-                "updated_at": c.updated_at}
-        created, n = await self._run(context, store.import_conversation, conv, [_row(m) for m in request.messages])
-        return pb.ImportConversationReply(conversation_created=created, messages_created=n)
-
-
 def build_service(db: ServiceDB | None = None, subscribers: list[str] | None = None) -> Service:
     """The service ready to bind and start; tests pass a database in a temporary folder. `subscribers` are the
     addresses its events are pushed to (none by default: the events stay recorded; main() passes the configured ones)."""

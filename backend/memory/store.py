@@ -52,8 +52,3 @@ def search_memories(
             for e in _call("SearchEpisodes", request,
                            timeout=_voyage_deadline(settings.voyage_recall_max_wait)).episodes]
 
-
-def delete_conversation_memories(user_id: str, conversation_id: str) -> None:
-    """Delete the episodes made in one of the user's conversations."""
-    _call("DeleteConversationEpisodes",
-          pb.DeleteConversationEpisodesRequest(user_id=user_id, conversation_id=conversation_id))

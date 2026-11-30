@@ -1,11 +1,7 @@
 """The Document service's library catalog (documents, renames, edits and undo, chats, batches) through its real gRPC
-server, which the root conftest.py runs in this process, and scripts/migrate_library_catalog.py."""
-import importlib.util
+server, which the root conftest.py runs in this process."""
 import json
 import sqlite3
-import sys
-import threading
-from pathlib import Path
 
 import grpc
 import pytest
@@ -15,21 +11,9 @@ from agentic_rag_proto import document_pb2_grpc as pb_grpc
 from backend.config.settings import settings
 from services.document import db
 
-ROOT = Path(__file__).resolve().parents[3]
 TABLES = ("documents", "renames", "edits", "undone_edits", "batches", "batch_tasks", "sessions")
 CLEARED = TABLES + ("document_uploads",)
 EMPTY = pb.CatalogOwnerlessRequest()
-
-
-def _load_migrate():
-    spec = importlib.util.spec_from_file_location("migrate_library_catalog", ROOT / "scripts" / "migrate_library_catalog.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module   # dataclasses look their module up here
-    spec.loader.exec_module(module)
-    return module
-
-
-migrate = _load_migrate()
 
 
 @pytest.fixture(autouse=True)
@@ -324,32 +308,17 @@ def test_add_batch_numbers_tasks_and_keeps_payloads(stub):
         batch(stub, "", ["x"])
 
 
-def test_claim_next_task_is_atomic_and_in_queue_order(stub):
+def test_next_queued_task_is_the_oldest_and_peeking_changes_nothing(stub):
     first = batch(stub, "c1", ["a1", "a2"])
     second = batch(stub, "c2", ["b1"])
     nxt = stub.NextQueuedTask(EMPTY).task
-    assert nxt.instruction == "a1" and nxt.status == "queued"   # peeking changes nothing
+    assert nxt.instruction == "a1" and nxt.status == "queued"
     assert stub.NextQueuedTask(EMPTY).task.id == nxt.id
-    claimed = [stub.ClaimNextTask(EMPTY).task for _ in range(3)]
-    assert [t.instruction for t in claimed] == ["a1", "a2", "b1"]
-    assert all(t.status == "running" and t.started_at for t in claimed)
-    assert not stub.ClaimNextTask(EMPTY).HasField("task") and not stub.NextQueuedTask(EMPTY).HasField("task")
-    assert first.id != second.id
-
-
-def test_concurrent_claims_never_hand_out_a_task_twice(stub):
-    batch(stub, "c1", [f"t{i}" for i in range(20)])
-    got, lock = [], threading.Lock()
-
-    def worker():
-        while (t := stub.ClaimNextTask(EMPTY)).HasField("task"):
-            with lock:
-                got.append(t.task.id)
-
-    threads = [threading.Thread(target=worker) for _ in range(4)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert len(got) == 20 and len(set(got)) == 20
+    for t in first.tasks:
+        task_update(stub, t.id, status="done")
+    assert stub.NextQueuedTask(EMPTY).task.instruction == "b1"
+    task_update(stub, second.tasks[0].id, status="done")
+    assert not stub.NextQueuedTask(EMPTY).HasField("task")
 
 
 def test_update_task_json_columns_progress_and_owner(stub):
@@ -404,19 +373,21 @@ def test_cancel_batch_only_cancels_queued_tasks_and_reports_the_owner(stub):
     assert unknown.cancelled == 0 and not unknown.HasField("owner")
 
 
-def test_count_queued_and_tasks_with_status_and_requeue_running(stub):
+def queued(stub) -> int:
+    return len(stub.TasksWithStatus(pb.TasksWithStatusRequest(status="queued")).tasks)
+
+
+def test_tasks_with_status_and_requeue_running(stub):
     a = batch(stub, "c1", ["a1", "a2"], owner="alice")
     batch(stub, "c2", ["b1"], owner="bob")
-    assert stub.CountQueuedTasks(pb.CountQueuedRequest()).count == 3
-    assert stub.CountQueuedTasks(pb.CountQueuedRequest(owner="alice")).count == 2
-    assert stub.CountQueuedTasks(pb.CountQueuedRequest(owner="carol")).count == 0
+    assert queued(stub) == 3
     task_update(stub, a.tasks[0].id, status="running", started_at="2026-01-01T00:00:00+00:00")
     running = stub.TasksWithStatus(pb.TasksWithStatusRequest(status="running")).tasks
     assert [t.instruction for t in running] == ["a1"]
     assert stub.RequeueRunningTasks(EMPTY).count == 1
     again = stub.GetTask(pb.TaskRef(task_id=a.tasks[0].id)).task
     assert again.status == "queued" and not again.HasField("started_at")
-    assert stub.CountQueuedTasks(pb.CountQueuedRequest()).count == 3
+    assert queued(stub) == 3
     assert not stub.TasksWithStatus(pb.TasksWithStatusRequest(status="running")).tasks
 
 
@@ -436,77 +407,6 @@ def test_list_and_active_or_recent_batches_respect_owner_and_limit(stub):
     with db.shared().tx() as c:
         c.execute("UPDATE batch_tasks SET status = 'running' WHERE batch_id = ?", (old.id,))
     assert ids(stub.ActiveOrRecentBatches(pb.ActiveBatchesRequest(hours=0.001, owner="alice"))) == [mine.id, old.id]
-
-
-# ---------------------------------------------------------------- migration
-def make_source(path: Path) -> dict:
-    """An app.db as the orchestrator made it, with a bit of everything (and a pre-accounts row)."""
-    from backend.scripts.merge_library import LEGACY_CATALOG_SCHEMA   # the tables as the orchestrator's app.db had them
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(LEGACY_CATALOG_SCHEMA)
-    conn.executemany(
-        "INSERT INTO documents (id, title, original_name, file_name, ext, sha256, original_sha256, size_bytes, pages, "
-        "chunks, summary, keywords, owner, status, error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        [("d1", "Ünïcode", "o.pdf", "u.pdf", ".pdf", "s1", "o1", 100, 3, 5, "sum", '["k1","k2"]', "alice", "indexed", None,
-          "2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00"),
-         ("d2", "Old", "o2.pdf", "o2.pdf", ".pdf", "s2", None, 7, None, None, "", "[]", "library", "failed", "bad",
-          "2026-01-03T00:00:00+00:00", "2026-01-03T00:00:00+00:00")])
-    conn.execute("INSERT INTO renames (id, doc_id, old_title, new_title, reason, at) VALUES (7, 'd1', 'a', 'b', 'user', 't')")
-    conn.execute("INSERT INTO edits (id, doc_id, operation, detail, backup, at) VALUES (4, 'd1', 'replace', 'x', 'b.pdf', 't')")
-    conn.execute("INSERT INTO undone_edits (id, doc_id, operation, detail, backup, redo, ext, at, undone_at, undo_order) "
-                 "VALUES (3, 'd1', 'append', 'y', 'b0.pdf', 'r.pdf', '.md', 't0', 't1', 5)")
-    conn.execute("INSERT INTO batches (id, session_id, owner, created_at) VALUES ('b1', 'chat1', 'alice', 't')")
-    conn.execute("INSERT INTO batch_tasks (id, batch_id, position, instruction, payload, checkpoint, status, reply, actions, "
-                 "tokens, started_at, finished_at) VALUES (9, 'b1', 1, 'do', '{\"op\": 1}', '{\"doc_id\": \"d1\"}', 'done', "
-                 "'ok', '[{\"a\": 1}]', 12, 's', 'f')")
-    conn.execute("INSERT INTO batch_tasks (id, batch_id, position, instruction, status) VALUES (10, 'b1', 2, 'next', 'queued')")
-    conn.execute("INSERT INTO sessions (id, turn, llm_messages, display, guard, owner, created_at, updated_at) "
-                 "VALUES ('chat1', 2, '[{\"role\": \"user\"}]', '[1]', '{\"g\": 1}', 'alice', 'c', 'u')")
-    conn.commit()
-    counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLES}
-    conn.close()
-    return counts
-
-
-def test_migration_copies_every_table_keeps_ids_and_is_idempotent(stub, tmp_path):
-    source = tmp_path / "app.db"
-    counts = make_source(source)
-    before = source.read_bytes()
-    report = migrate.migrate(source, settings.document_service_addr, backup_dest=tmp_path / "backups")
-    assert report.ok, report.checks
-    assert report.source == counts and report.created == counts and report.backup.joinpath("app.db").is_file()
-    d1 = get(stub, "d1")
-    assert (d1.title, d1.pages, d1.chunks, d1.original_sha256, d1.owner) == ("Ünïcode", 3, 5, "o1", "alice")
-    assert json.loads(d1.keywords_json) == ["k1", "k2"] and not d1.HasField("error")
-    assert not get(stub, "d2").HasField("pages") and get(stub, "d2").error == "bad"
-    assert stub.RenameHistory(pb.CatalogDocumentRef(doc_id="d1")).renames[0].new_title == "b"
-    assert stub.LastEdit(pb.CatalogDocumentRef(doc_id="d1")).edit.id == 4
-    u = stub.LastUndone(pb.CatalogDocumentRef(doc_id="d1")).undone
-    assert (u.id, u.redo, u.ext, u.undo_order) == (3, "r.pdf", ".md", 5)
-    b = get_batch(stub, "b1")
-    assert [(t.id, t.status) for t in b.tasks] == [(9, "done"), (10, "queued")]
-    assert json.loads(b.tasks[0].payload_json) == {"op": 1} and json.loads(b.tasks[0].checkpoint_json) == {"doc_id": "d1"}
-    assert json.loads(b.tasks[0].actions_json) == [{"a": 1}] and not b.tasks[1].HasField("payload_json")
-    s = stub.LoadLibrarySession(pb.LibrarySessionRef(session_id="chat1"))
-    assert (s.owner, s.turn, json.loads(s.guard_json)) == ("alice", 2, {"g": 1})
-    assert stub.ClaimNextTask(EMPTY).task.id == 10   # the queue carries on after the move
-    assert source.read_bytes() == before            # the source is untouched
-    again = migrate.migrate(source, settings.document_service_addr, backup_dest=None)
-    assert again.ok and sum(again.created.values()) == 0
-
-
-def test_migration_of_an_empty_or_missing_database(tmp_path):
-    empty = tmp_path / "empty.db"
-    sqlite3.connect(empty).close()
-    report = migrate.migrate(empty, settings.document_service_addr, backup_dest=None)
-    assert report.ok and sum(report.source.values()) == 0
-    with pytest.raises(migrate.MigrationError, match="no database"):
-        migrate.migrate(tmp_path / "none.db", "localhost:1", backup_dest=None)
-    source = tmp_path / "app.db"
-    make_source(source)
-    with pytest.raises(migrate.MigrationError, match="failed"):
-        migrate.migrate(source, "localhost:1", backup_dest=None)
 
 
 def test_a_catalog_from_before_chat_uploads_gets_the_conversation_column_once(tmp_path):

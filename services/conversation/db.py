@@ -304,22 +304,6 @@ def user_stats(db: ServiceDB, user_id: str) -> dict:
             "avg_latency_ms": int(a["latency"] or 0)}
 
 
-def import_conversation(db: ServiceDB, conv: dict, messages: list[dict]) -> tuple[bool, int]:
-    """Copy a conversation and its messages as they are (ids, timestamps); rows already there are left alone, so a
-    second run copies nothing. Returns (conversation created, messages created)."""
-    with db.tx() as c:
-        created = c.execute("INSERT INTO conversations (id, user_id, title, created_at, updated_at) "
-                            "VALUES (:id, :user_id, :title, :created_at, :updated_at) ON CONFLICT DO NOTHING",
-                            conv).rowcount
-        n = 0
-        for m in messages:
-            n += c.execute(
-                "INSERT INTO messages (id, conversation_id, role, content, tool, meta, created_at, "
-                "latency_ms, rewritten, sufficient) VALUES (:id, :conversation_id, :role, :content, :tool, :meta, "
-                ":created_at, :latency_ms, :rewritten, :sufficient) ON CONFLICT DO NOTHING", m).rowcount
-    return bool(created), n
-
-
 # ---------------------------------------------------------------- versions of an exchange
 def _message(c, msg_id: str) -> dict | None:
     return _row(c.execute(f"SELECT {MSG_COLS} FROM messages WHERE id = ?", (msg_id,)))

@@ -66,26 +66,6 @@ class MemoryServicer(pb_grpc.MemoryServiceServicer):
         return pb.SearchEpisodesReply(episodes=[pb.Episode(**{k: v for k, v in e.items() if v is not None})
                                                 for e in found])
 
-    async def DeleteConversationEpisodes(self, request, context):
-        await self._run(context, self.episodes.delete_conversation, request.user_id, request.conversation_id)
-        return pb.DeleteConversationEpisodesReply()
-
-    async def ImportFacts(self, request, context):
-        facts = [{"id": f.id, "user_id": f.user_id, "memory_key": f.memory_key, "value": f.value,
-                  "created_at": f.created_at, "updated_at": f.updated_at} for f in request.facts]
-        return pb.ImportReply(created=await self._run(context, store.import_facts, self.db, facts))
-
-    async def ImportEpisodes(self, request, context):
-        episodes = [{"id": e.id, "vector": list(e.vector), "user_id": e.user_id, "text": e.text, "kind": e.kind,
-                     "conversation_id": optional(e, "conversation_id"), "updated_at": e.updated_at}
-                    for e in request.episodes]
-        return pb.ImportReply(created=await self._run(context, self.episodes.import_points, episodes))
-
-    async def CountMemory(self, request, context):
-        facts = await self._run(context, store.count_facts, self.db)
-        return pb.CountMemoryReply(facts=facts, episodes=await self._run(context, self.episodes.count))
-
-
 class MemoryEventSink(events_grpc.EventSinkServicer):
     """What other services tell this one (protos/agentic_rag_proto/events.proto). Delivery is at least once, so every
     handler is safe to run twice; an event type it does not know is acknowledged and ignored."""

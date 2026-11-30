@@ -94,21 +94,3 @@ def delete_fact(db: ServiceDB, user_id: str, memory_key: str, value: str | None)
                             (user_id, memory_key, value))
         return cur.rowcount
 
-
-def import_facts(db: ServiceDB, facts: list[dict]) -> int:
-    """Rows as they are (ids and timestamps kept); one already there (same id, or same user, key and value ignoring
-    case) is left alone. Returns how many were created."""
-    created = 0
-    with db.tx() as c:
-        for f in facts:
-            _need(id=f["id"], user_id=f["user_id"], memory_key=f["memory_key"], value=f["value"])
-            created += c.execute(
-                "INSERT INTO user_facts (id, user_id, memory_key, value, created_at, updated_at) "
-                "VALUES (:id, :user_id, :memory_key, :value, :created_at, :updated_at) ON CONFLICT DO NOTHING",
-                f).rowcount
-    return created
-
-
-def count_facts(db: ServiceDB) -> int:
-    with db.tx() as c:
-        return c.execute("SELECT COUNT(*) FROM user_facts").fetchone()[0]

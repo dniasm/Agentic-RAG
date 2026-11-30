@@ -1,12 +1,8 @@
 """The Conversation service through its real gRPC server (in this process, its own database in a temporary folder),
-the orchestrator's wrappers over it, and scripts/migrate_conversations.py."""
-import importlib.util
+the orchestrator's wrappers over it."""
 import json
 import logging
-import sqlite3
-import sys
 import time
-from pathlib import Path
 
 import grpc
 import pytest
@@ -18,18 +14,6 @@ from services.common.log import REQUEST_ID_HEADER, get_request_id, request_id_sc
 from services.conversation import db as store
 from services.conversation.server import build_service
 
-ROOT = Path(__file__).resolve().parents[3]
-
-
-def _load_migrate():
-    spec = importlib.util.spec_from_file_location("migrate_conversations", ROOT / "scripts" / "migrate_conversations.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module   # dataclasses look their module up here
-    spec.loader.exec_module(module)
-    return module
-
-
-migrate = _load_migrate()
 
 
 @pytest.fixture
@@ -278,81 +262,3 @@ def test_user_stats_split_keeps_the_documents_part_local():
                           "answers_evaluated", "answers_sufficient", "avg_latency_ms"}
     assert (stats["documents"], stats["chunks"], stats["conversations"], stats["queries"], stats["by_tool"],
             stats["avg_latency_ms"]) == (0, 0, 1, 1, {"rag": 1}, 10)
-
-
-# ---------------------------------------------------------------- scripts/migrate_conversations.py
-def make_source(path: Path, with_stat_columns: bool) -> Path:
-    con = sqlite3.connect(path)
-    extra = ", latency_ms INTEGER, rewritten INTEGER NOT NULL DEFAULT 0, sufficient INTEGER" if with_stat_columns else ""
-    con.executescript(f"""
-        CREATE TABLE conversations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
-                                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-        CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
-                               content TEXT NOT NULL, tool TEXT, meta TEXT, created_at TEXT NOT NULL{extra});
-        INSERT INTO conversations VALUES ('c1', 'u1', 'first', '2026-01-01T00:00:00', '2026-01-01T00:00:05');
-        INSERT INTO conversations VALUES ('c2', 'u2', 'second', '2026-01-02T00:00:00', '2026-01-02T00:00:00');
-    """)
-    answer_meta = json.dumps({"latency_ms": 800, "rewritten_queries": ["q"], "evaluation": {"sufficient": True}})
-    rows = [("m1", "c1", "user", "hello", None, None, "2026-01-01T00:00:01"),
-            ("m2", "c1", "assistant", "hi there", "rag", answer_meta, "2026-01-01T00:00:02"),
-            ("m3", "c1", "assistant", "again", "direct", "{}", "2026-01-01T00:00:03"),
-            ("orphan", "gone", "user", "lost", None, None, "2026-01-01T00:00:04")]
-    for r in rows:
-        if with_stat_columns:
-            stats = (800, 1, 1) if r[0] == "m2" else (None, 0, None)
-            con.execute("INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (*r, *stats))
-        else:
-            con.execute("INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?)", r)
-    con.commit()
-    con.close()
-    return path
-
-
-@pytest.mark.parametrize("with_stat_columns", [True, False])
-def test_migration_copies_verifies_and_is_safe_to_repeat(running, stub, tmp_path, with_stat_columns):
-    source = make_source(tmp_path / "app.db", with_stat_columns)
-    report = migrate.migrate(source, running.address, tmp_path / "backups")
-    assert report.ok, report.checks
-    assert (report.conversations, report.messages, report.skipped_messages) == (2, 4, 1)
-    assert (report.conversations_created, report.messages_created) == (2, 3)
-    assert (report.backup / "app.db").is_file()
-    got = stub.ListMessages(pb.ListMessagesRequest(conversation_id="c1"), timeout=5).messages
-    assert [m.id for m in got] == ["m1", "m2", "m3"] and got[1].created_at == "2026-01-01T00:00:02"
-    assert (got[1].latency_ms, got[1].rewritten, got[1].sufficient) == (800, True, True)   # also from meta alone
-    assert not got[0].HasField("tool") and got[0].meta_json == "{}"
-    conv = stub.GetConversation(pb.ConversationRef(user_id="u1", conversation_id="c1"), timeout=5)
-    assert (conv.title, conv.created_at, conv.updated_at) == ("first", "2026-01-01T00:00:00", "2026-01-01T00:00:05")
-    assert stub.GetStats(pb.GetStatsRequest(user_id="u1"), timeout=5).avg_latency_ms == 800
-
-    again = migrate.migrate(source, running.address, tmp_path / "backups2")   # a second run copies nothing
-    assert again.ok and (again.conversations_created, again.messages_created) == (0, 0)
-    assert len(stub.ListMessages(pb.ListMessagesRequest(conversation_id="c1"), timeout=5).messages) == 3
-
-    with sqlite3.connect(source) as con:   # the source is never touched
-        assert con.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 2
-        assert con.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 4
-    assert any("conversations" in line for line in report.left_behind) and any("messages" in line for line in report.left_behind)
-
-
-def test_migration_resumes_after_a_partial_copy(running, stub, tmp_path):
-    source = make_source(tmp_path / "app.db", True)
-    stub.ImportConversation(pb.ImportConversationRequest(
-        conversation=pb.Conversation(id="c1", user_id="u1", title="first", created_at="2026-01-01T00:00:00",
-                                     updated_at="2026-01-01T00:00:05"),
-        messages=[pb.Message(id="m1", conversation_id="c1", role="user", content="hello", meta_json="{}",
-                             created_at="2026-01-01T00:00:01")]), timeout=5)
-    report = migrate.migrate(source, running.address, None)
-    assert report.ok and (report.conversations_created, report.messages_created) == (1, 2)
-    assert len(stub.ListMessages(pb.ListMessagesRequest(conversation_id="c1"), timeout=5).messages) == 3
-
-
-def test_migration_refuses_what_it_cannot_use(running, tmp_path):
-    with pytest.raises(migrate.MigrationError, match="no database"):
-        migrate.migrate(tmp_path / "missing.db", running.address, None)
-    empty = tmp_path / "empty.db"
-    sqlite3.connect(empty).close()
-    with pytest.raises(migrate.MigrationError, match="nothing to migrate"):
-        migrate.migrate(empty, running.address, None)
-    source = make_source(tmp_path / "app.db", True)
-    with pytest.raises(migrate.MigrationError, match="Conversation service"):
-        migrate.migrate(source, "localhost:1", None)

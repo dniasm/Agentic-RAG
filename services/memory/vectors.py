@@ -108,27 +108,6 @@ class EpisodeStore:
         with self._lock:
             self.client.delete(self.collection, points_selector=models.FilterSelector(filter=flt), wait=True)
 
-    def import_points(self, episodes: list[dict]) -> int:
-        """Points exactly as given (id, vector, payload); ids already stored are left alone. Returns how many were created."""
-        size = settings.voyage_memory_dimensions
-        for e in episodes:
-            if len(e["vector"]) != size or not e["user_id"] or not e["text"]:
-                raise ValueError(f"episode {e['id']}: needs a user, a text and a vector of {size} numbers")
-        with self._lock:
-            have = {str(r.id) for r in self.client.retrieve(self.collection, ids=[e["id"] for e in episodes],
-                                                            with_payload=False, with_vectors=False)}
-            fresh = [e for e in episodes if e["id"] not in have]
-            if fresh:
-                self.client.upsert(self.collection, wait=True, points=[models.PointStruct(
-                    id=e["id"], vector=e["vector"],
-                    payload={"user_id": e["user_id"], "text": e["text"], "kind": e["kind"] or "episodic",
-                             "conversation_id": e["conversation_id"], "updated_at": e["updated_at"]}) for e in fresh])
-        return len(fresh)
-
-    def count(self) -> int:
-        with self._lock:
-            return self.client.count(self.collection, exact=True).count
-
     def close(self) -> None:
         with self._lock:
             self.client.close()

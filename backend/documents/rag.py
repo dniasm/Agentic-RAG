@@ -166,11 +166,6 @@ def rerank_texts(query: str, texts: list[str], priority: str = "rerank") -> list
     return list(reply.relevance) if reply.reranked else None
 
 
-def dense_vectors(ids: list[str]) -> list[list[float] | None]:
-    reply = _call("GetDenseVectors", pb.GetDenseVectorsRequest(ids=ids))
-    return [list(v.values) or None for v in reply.vectors]
-
-
 # ---------------------------------------------------------------- the index
 def delete_document_vectors(user_id: str, doc_id: str) -> None:
     _call("DeleteDocumentVectors", pb.DocumentRef(user_id=user_id, doc_id=doc_id))

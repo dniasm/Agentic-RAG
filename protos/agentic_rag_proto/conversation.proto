@@ -22,9 +22,6 @@ service ConversationService {
   rpc ListToolMessages(ListToolMessagesRequest) returns (ListMessagesReply);
   // The user's chat counts and answer statistics (the documents part of /stats stays with the orchestrator).
   rpc GetStats(GetStatsRequest) returns (Stats);
-  // Idempotent bulk copy for scripts/migrate_conversations.py: rows keep their ids and timestamps; ones already
-  // there are left alone.
-  rpc ImportConversation(ImportConversationRequest) returns (ImportConversationReply);
   // Edit a user message or regenerate its reply: saves the new version of that exchange (user text + reply) and makes
   // it the active one, copying it into the exchange's two message rows. The first call also records the exchange as
   // it was as version 1. kind is "edit" or "regenerate". NOT_FOUND: not the user's conversation, or no such message;
@@ -122,16 +119,6 @@ message Stats {
   int32 answers_evaluated = 5;
   int32 answers_sufficient = 6;
   int32 avg_latency_ms = 7;
-}
-
-message ImportConversationRequest {
-  Conversation conversation = 1;
-  repeated Message messages = 2;
-}
-
-message ImportConversationReply {
-  bool conversation_created = 1;
-  int32 messages_created = 2;
 }
 
 message CommitVersionRequest {

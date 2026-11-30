@@ -14,7 +14,6 @@ import tempfile
 from pathlib import Path
 
 import grpc
-from qdrant_client import models
 
 from agentic_rag_proto import document_pb2 as pb
 from agentic_rag_proto import document_pb2_grpc as pb_grpc
@@ -183,10 +182,6 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
             relevance[item["i"]] = item["relevance"]
         return pb.RerankReply(reranked=True, relevance=relevance, scorer=scored[0]["scorer"] if scored else "voyage")
 
-    async def GetDenseVectors(self, request, context):
-        vectors = await self._run(context, vectorstore.get_dense_vectors, list(request.ids))
-        return pb.GetDenseVectorsReply(vectors=[pb.Vector(values=v or []) for v in vectors])
-
     # ---------------------------------------------------------------- the index
     async def DeleteDocumentVectors(self, request, context):
         if not request.user_id.strip() or not request.doc_id.strip():
@@ -219,33 +214,6 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
                 state.cooldown_seconds = cooldowns[k]
             keys.append(state)
         return pb.KeyStatesReply(keys=keys)
-
-    # ---------------------------------------------------------------- migration
-    async def ImportPassages(self, request, context):
-        def points():
-            for p in request.passages:
-                if len(p.dense) != vectorstore.settings.embedding_dim:
-                    raise ValueError(f"passage {p.id}: needs a dense vector of {vectorstore.settings.embedding_dim} numbers")
-                yield models.PointStruct(
-                    id=p.id, payload=json.loads(p.payload_json),
-                    vector={vectorstore.DENSE: list(p.dense),
-                            vectorstore.SPARSE: models.SparseVector(indices=list(p.sparse.indices),
-                                                                    values=list(p.sparse.values))})
-        created = await self._run(context, lambda: vectorstore.import_points(list(points())))
-        return pb.DocumentImportReply(created=created)
-
-    async def ImportCaches(self, request, context):
-        def copy():
-            made = 0
-            with db.shared().tx() as c:
-                for table, column, rows in (("page_text", "text", request.page_texts),
-                                            ("query_embeddings", "vector", request.query_embeddings)):
-                    for r in rows:
-                        made += c.execute(f"INSERT INTO {table} (key, {column}) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                                          (r.key, r.value)).rowcount
-            return made
-        return pb.DocumentImportReply(created=await self._run(context, copy))
-
 
 def build_service() -> Service:
     """The service ready to bind and start; the passage collection is created (or its size checked) here, at start."""
