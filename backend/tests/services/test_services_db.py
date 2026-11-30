@@ -124,3 +124,19 @@ def test_user_names_ignore_case_on_postgres():
 def test_module_exports_stay_importable():
     from services.common import sqlite_db
     assert sqlite_db.ServiceDB is svc_db.ServiceDB
+
+
+def test_database_url_tolerates_pasted_quotes_and_spaces(monkeypatch):
+    from services.common import db as common_db
+    monkeypatch.delenv("USER_DATABASE_URL", raising=False)
+    monkeypatch.setenv("DATABASE_URL_UNPOOLED", "")
+    monkeypatch.setenv("DATABASE_URL", '  "postgresql://u:p@h/db?sslmode=require" ')
+    assert common_db.database_url("user") == "postgresql://u:p@h/db?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL", "  ")
+    assert common_db.database_url("user") is None
+
+
+def test_connection_errors_never_show_the_password():
+    from services.common import db as common_db
+    msg = common_db.redact('invalid connection option "postgresql://owner:npg_secret@ep-x.neon.tech/neondb"')
+    assert "npg_secret" not in msg and "postgresql://owner:***@ep-x.neon.tech" in msg

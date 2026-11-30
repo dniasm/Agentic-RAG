@@ -6,6 +6,10 @@ if [ "$(id -u)" = "0" ]; then
     for dir in /app/logs /data "$SERVICES_DATA_DIR" "$LIBRARY_DATA_DIR" "$LOG_DIR" "$(dirname "${DATABASE_PATH:-/data/app.db}")"; do
         [ -n "$dir" ] && mkdir -p "$dir" && chown -R app "$dir"
     done
+    # A home `app` can read: libpq looks for an optional client certificate in ~/.postgresql/ and treats a
+    # permission error there (HOME would still be /root) as fatal, so Postgres connections would all fail.
+    export HOME=/home/app
+    mkdir -p "$HOME" && chown app "$HOME"
     exec setpriv --reuid=app --regid=app --clear-groups "$@"
 fi
 exec "$@"
