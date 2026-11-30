@@ -13,6 +13,10 @@ from backend.clients import get_clients
 from backend.library import catalog
 
 
+# A reply from the library/document agent carried out changes (rename, edit, undo): regenerating it would repeat them.
+NO_REGENERATE_TOOL = "manage_documents"
+
+
 def _call(rpc_name: str, request):
     clients = get_clients()
     return clients.call(getattr(clients.conversation, rpc_name), request)
@@ -30,7 +34,10 @@ def _msg(m: pb.Message) -> dict:
     return {"id": m.id, "conversation_id": m.conversation_id, "role": m.role, "content": m.content,
             "tool": m.tool if m.HasField("tool") else None, "meta": json.loads(m.meta_json or "{}"),
             "created_at": m.created_at, "latency_ms": m.latency_ms if m.HasField("latency_ms") else None,
-            "rewritten": int(m.rewritten), "sufficient": int(m.sufficient) if m.HasField("sufficient") else None}
+            "rewritten": int(m.rewritten), "sufficient": int(m.sufficient) if m.HasField("sufficient") else None,
+            "version_count": m.version_count or 1, "active_version": m.active_version or 1,
+            "edited": m.edited, "regenerated": m.regenerated,
+            "regenerable": not (m.role == "assistant" and m.HasField("tool") and m.tool == NO_REGENERATE_TOOL)}
 
 
 # ---------------------------------------------------------------- conversations
@@ -96,6 +103,45 @@ def list_tool_messages(conv_id: str, tool: str) -> list[dict]:
 def list_messages(conv_id: str, limit: int | None = None) -> list[dict]:
     reply = _call("ListMessages", pb.ListMessagesRequest(conversation_id=conv_id, limit=limit or 0))
     return [_msg(m) for m in reply.messages]
+
+
+# ---------------------------------------------------------------- versions of an exchange
+def _version_pair(reply: pb.VersionReply) -> tuple[dict, dict | None]:
+    return _msg(reply.user_message), (_msg(reply.assistant_message) if reply.HasField("assistant_message") else None)
+
+
+def commit_version(user_id: str, conv_id: str, user_message_id: str, kind: str, user_content: str, answer: str,
+                   tool: str | None, meta: dict, assistant_message_id: str = "") -> tuple[dict, dict]:
+    """Save a new version ('edit' or 'regenerate') of the exchange of a user message and make it the active one.
+    LookupError: no such conversation or message (or not the user's); ValueError: not a user message, empty edit."""
+    request = pb.CommitVersionRequest(
+        user_id=user_id, conversation_id=conv_id, user_message_id=user_message_id, kind=kind,
+        user_content=user_content, assistant_content=answer, meta_json=json.dumps(meta or {}),
+        assistant_message_id=assistant_message_id)
+    if tool is not None:
+        request.tool = tool
+    try:
+        user, reply = _version_pair(_call("CommitVersion", request))
+    except grpc.RpcError as e:
+        _raise_known(e)
+    return user, reply
+
+
+def set_version(user_id: str, conv_id: str, user_message_id: str, version: int) -> tuple[dict, dict | None]:
+    """Make a version (1-based) of the exchange the active one. LookupError / ValueError as commit_version."""
+    try:
+        return _version_pair(_call("SetVersion", pb.SetVersionRequest(
+            user_id=user_id, conversation_id=conv_id, user_message_id=user_message_id, version=version)))
+    except grpc.RpcError as e:
+        _raise_known(e)
+
+
+def _raise_known(e: grpc.RpcError):
+    if _not_found(e):
+        raise LookupError(e.details()) from e
+    if e.code() == grpc.StatusCode.INVALID_ARGUMENT:
+        raise ValueError(e.details()) from e
+    raise e
 
 
 # ---------------------------------------------------------------- stats

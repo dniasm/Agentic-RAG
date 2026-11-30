@@ -28,7 +28,9 @@ def _conversation(row: dict) -> pb.Conversation:
 def _message(row: dict) -> pb.Message:
     msg = pb.Message(id=row["id"], conversation_id=row.get("conversation_id", ""), role=row.get("role", ""),
                      content=row.get("content", ""), meta_json=row.get("meta") or "{}", created_at=row["created_at"],
-                     rewritten=bool(row.get("rewritten")))
+                     rewritten=bool(row.get("rewritten")), version_count=row.get("version_count", 1),
+                     active_version=row.get("active_version", 1), edited=bool(row.get("edited")),
+                     regenerated=bool(row.get("regenerated")))
     if row.get("tool") is not None:
         msg.tool = row["tool"]
     if row.get("latency_ms") is not None:
@@ -61,7 +63,7 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
         try:
             return await asyncio.to_thread(fn, self.db, *args)
         except store.NotFound:
-            await context.abort(grpc.StatusCode.NOT_FOUND, "conversation not found")
+            await context.abort(grpc.StatusCode.NOT_FOUND, "not found")
         except ValueError as e:   # includes json.JSONDecodeError
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e)[:200])
 
@@ -98,6 +100,23 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
     async def ListToolMessages(self, request, context):
         rows = await self._run(context, store.list_tool_messages, request.conversation_id, request.tool)
         return pb.ListMessagesReply(messages=[_message(r) for r in rows])
+
+    @staticmethod
+    def _version_reply(pair) -> pb.VersionReply:
+        user, reply = pair
+        return pb.VersionReply(user_message=_message(user), assistant_message=_message(reply) if reply else None)
+
+    async def CommitVersion(self, request, context):
+        tool = request.tool if request.HasField("tool") else None
+        pair = await self._run(context, store.commit_version, request.user_id, request.conversation_id,
+                               request.user_message_id, request.kind, request.user_content, request.assistant_content,
+                               tool, request.meta_json, request.assistant_message_id)
+        audit("message_version_added", conversation=request.conversation_id, user=request.user_id, kind=request.kind)
+        return self._version_reply(pair)
+
+    async def SetVersion(self, request, context):
+        return self._version_reply(await self._run(context, store.set_version, request.user_id,
+                                                   request.conversation_id, request.user_message_id, request.version))
 
     async def GetStats(self, request, context):
         return pb.Stats(**await self._run(context, store.user_stats, request.user_id))

@@ -11,7 +11,10 @@ import { apiService } from '../services/api';
 import { useChatDocuments } from '../state/chatDocuments';
 import { addFiles, moveUploads, useUploads } from '../state/chatUploads';
 import { chipsFor, shouldJumpToBottom } from '../lib/uploadChips';
-import { NEW_KEY, clearNewChat, loadConversation, sendMessage, useConversation } from '../state/chatStore';
+import { exchangeUserId } from '../lib/versions';
+import {
+  NEW_KEY, clearNewChat, dismissActionError, flipVersion, loadConversation, replaceExchange, sendMessage, useConversation,
+} from '../state/chatStore';
 
 function suggestionsFor(documents) {
   const first = documents?.[0]?.title;
@@ -140,6 +143,19 @@ export default function Chat({ conversationId, title, documents, onConversationC
     onCreated: (id) => { moveUploads(key, id); onConversationCreated?.(id); },
     onDone: onAnswered,
   });
+  // Edit / Regenerate / version arrows work on saved chats only, and not while an answer is being written.
+  const exchangeFor = (m) => {
+    if (!conversationId) return undefined;
+    const userId = m.sender === 'user' ? m.id : exchangeUserId(conv.messages, m.id);
+    const replyOf = (uid) => conv.messages[conv.messages.findIndex((x) => x.id === uid) + 1]?.id;
+    return {
+      userId,
+      busy: conv.streaming,
+      onEdit: (uid, text) => replaceExchange(conversationId, uid, replyOf(uid), { text, onDone: onAnswered }),
+      onRegenerate: (uid) => replaceExchange(conversationId, uid, m.id, { onDone: onAnswered }),
+      onVersion: (uid, v) => flipVersion(conversationId, uid, v),
+    };
+  };
   const addToLibrary = (files) => addFiles(files, key, conversationId);
 
   const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
@@ -209,13 +225,19 @@ export default function Chat({ conversationId, title, documents, onConversationC
         {empty && !conv.loading && !conv.error && <NewChat documents={documents} onSuggestion={send} />}
         {!empty && (
           <div className="max-w-[760px] mx-auto flex flex-col gap-8 py-8">
-            {conv.messages.map((m) => <Message key={m.id} msg={m} undoable={undoable} redoable={redoable} onUndo={undo} onRedo={redo} />)}
+            {conv.messages.map((m) => <Message key={m.id} msg={m} exchange={exchangeFor(m)} undoable={undoable} redoable={redoable} onUndo={undo} onRedo={redo} />)}
           </div>
         )}
       </div>
 
       <div className="flex-none px-4 sm:px-6 lg:px-8 pb-4 pt-2">
         <div className="max-w-[760px] mx-auto">
+          {conv.actionError && (
+            <p role="alert" className="mb-2 rounded-control px-3 py-2 text-body bg-[var(--pill-negative-bg)] text-[var(--pill-negative-ink)]">
+              {conv.actionError}{' '}
+              <button type="button" className="font-medium underline underline-offset-4" onClick={() => dismissActionError(conversationId)}>Dismiss</button>
+            </p>
+          )}
           {undoError && (
             <p role="alert" className="mb-2 rounded-control px-3 py-2 text-body bg-[var(--pill-negative-bg)] text-[var(--pill-negative-ink)]">
               {undoError}

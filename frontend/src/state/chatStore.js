@@ -5,6 +5,10 @@
 // (its first message is in flight) is under NEW_KEY until the server names it.
 import { useSyncExternalStore } from 'react';
 import { apiService } from '../services/api';
+import {
+  answerFromFinal, applyVersion, failReplace, finishReplace, replaceErrorText, startReplace, updatePendingReply,
+  userTextFromFinal,
+} from '../lib/versions';
 
 export const NEW_KEY = 'new';
 const EMPTY = Object.freeze({ messages: [], loaded: true, streaming: false, error: null });
@@ -56,6 +60,11 @@ export const fromApi = (m) => ({
   evaluation: m.meta?.evaluation || null,
   latencyMs: m.meta?.latency_ms,
   actions: m.meta?.actions || [],   // document changes: Preview / Undo, and the chat's side panel
+  versionCount: m.version_count ?? 1,
+  activeVersion: m.active_version ?? 1,
+  edited: !!m.edited,
+  regenerated: !!m.regenerated,
+  regenerable: m.regenerable !== false,   // false: the reply carried out a library action (rename, edit, undo)
   createdAt: m.created_at,
 });
 
@@ -130,19 +139,7 @@ export async function sendMessage(text, conversationId, { onCreated, onDone } = 
       })),
       onStep: (step) => updatePending((m) => ({ ...m, steps: [...m.steps, step] })),
       onDraft: ({ text: draft }) => updatePending((m) => ({ ...m, draft })),
-      onFinal: (data) => updatePending(() => ({
-        id: data.message_id,
-        sender: 'agent',
-        text: data.answer,
-        tool: data.tool,
-        sources: data.sources,
-        notices: data.notices,
-        trace: data.trace,
-        rewrittenQueries: data.rewritten_queries,
-        evaluation: data.evaluation,
-        latencyMs: data.latency_ms,
-        actions: data.actions || [],
-      })),
+      onFinal: (data) => updatePending(() => answerFromFinal(data)),
     });
   } catch (err) {
     updatePending(() => ({
@@ -159,6 +156,83 @@ export async function sendMessage(text, conversationId, { onCreated, onDone } = 
       ? { id: `e-${Date.now()}`, sender: 'agent', error: true, text: 'The answer was interrupted. Send the question again.' }
       : m));
     set(key, { streaming: false });
+    // The user message still has the page's own id; fetch the saved ones so it can be edited.
+    if (key !== NEW_KEY) refreshMessages(key);
     onDone?.(key);
   }
 }
+
+/** Read the saved messages again (ids, versions), unless something is being answered or went wrong meanwhile. */
+async function refreshMessages(id) {
+  try {
+    const msgs = await apiService.getMessages(id);
+    const e = entries.get(id);
+    if (!e || e.streaming || e.messages.some((m) => m.error)) return;
+    set(id, { messages: msgs.map(fromApi) });
+  } catch { /* the page's own copy stays */ }
+}
+
+/**
+ * Edit user message `userId` (`text` given) or regenerate its reply (`text` null). Only that exchange's reply is
+ * written again, in place; every later message stays where it is. A failure puts the previous versions back.
+ */
+export async function replaceExchange(conversationId, userId, assistantId, { text = null, onDone } = {}) {
+  const key = conversationId;
+  const e0 = entries.get(key);
+  if (!e0 || e0.streaming) return;
+  const kind = text == null ? 'regenerate' : 'edit';
+  let target = { userId, assistantId };
+  const update = (fn) => { const e = entries.get(key); if (e) set(key, { messages: fn(e.messages) }); };
+  set(key, { streaming: true, actionError: null, messages: startReplace(e0.messages, { userId, assistantId, text }) });
+  const pending = (fn) => update((ms) => updatePendingReply(ms, target.assistantId, fn));
+  try {
+    await apiService.streamExchange(conversationId, userId, {
+      onStart: (s) => {   // the server names the messages; normally the ones already shown
+        if (s.assistant_message_id != null && s.assistant_message_id !== target.assistantId) {
+          const old = target.assistantId;
+          update((ms) => ms.map((m) => (m.id === old ? { ...m, id: s.assistant_message_id } : m)));
+          target = { ...target, assistantId: s.assistant_message_id };
+        }
+      },
+      onStatus: (status) => pending((m) => ({
+        ...m,
+        status: status.label,
+        draft: ['generate_rag', 'generate_web', 'direct', 'greeting'].includes(status.node) ? '' : m.draft,
+      })),
+      onStep: (step) => pending((m) => ({ ...m, steps: [...m.steps, step] })),
+      onDraft: ({ text: draft }) => pending((m) => ({ ...m, draft })),
+      onFinal: (data) => update((ms) => finishReplace(ms, {
+        ...target,
+        version: data.replaces?.version ?? null,
+        userText: userTextFromFinal(data),
+        kind,
+        answer: answerFromFinal(data),
+      })),
+    }, text);
+  } catch (err) {
+    update((ms) => failReplace(ms, { ...target, error: replaceErrorText(err) }));
+    set(key, { actionError: replaceErrorText(err) });
+  } finally {
+    // A run that ended without a final leaves no spinner behind.
+    update((ms) => (ms.some((m) => m.id === target.assistantId && m.pending)
+      ? failReplace(ms, { ...target, error: 'The answer was interrupted.' }) : ms));
+    set(key, { streaming: false });
+    onDone?.(key);
+  }
+}
+
+/** Show version `version` of the exchange of user message `userId`; both messages are updated in place. */
+export async function flipVersion(conversationId, userId, version) {
+  const e = entries.get(conversationId);
+  if (!e || e.streaming) return;
+  set(conversationId, { actionError: null });
+  try {
+    const r = await apiService.setMessageVersion(conversationId, userId, version);
+    const cur = entries.get(conversationId);
+    if (cur) set(conversationId, { messages: applyVersion(cur.messages, fromApi(r.user_message), fromApi(r.assistant_message)) });
+  } catch (err) {
+    set(conversationId, { actionError: replaceErrorText(err) });
+  }
+}
+
+export function dismissActionError(id) { if (entries.get(id)?.actionError) set(id, { actionError: null }); }

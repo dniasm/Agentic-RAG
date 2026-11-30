@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from backend.config.llm import invoke_answer, structured
 from backend.config.settings import settings
 from backend.tools import (
-    FORMAT_CORE, IDENTITY, clean_answer, history_to_messages, history_to_text, memories_for_decision,
+    FORMAT_CORE, IDENTITY, SENSITIVE_RULES, clean_answer, history_to_messages, history_to_text, memories_for_decision,
     memory_lines, today,
 )
 
@@ -237,7 +237,7 @@ documents, search the web for recent information, answer general questions from 
 rename and edit the user's documents (and undo edits) when asked. Today's date is {today}. You are an AI: don't claim human experiences or a personal life.
 The user is making small talk: a greeting, thanks, a goodbye, sharing something about themselves, or asking
 who you are or what you can do. Reply warmly and naturally in 1-3 sentences, in plain prose. If it fits,
-mention what you can do. The user's name is {username}. They currently have {doc_count} document(s) indexed."""
+mention what you can do (unless the distress rules below apply). The user's name is {username}. They currently have {doc_count} document(s) indexed."""
 
 
 def converse(
@@ -248,7 +248,7 @@ def converse(
     memories: list[dict] | None = None,
 ) -> str:
     """Small talk, written by the same model and persona as every other answer."""
-    system = SMALL_TALK.format(today=today(), username=username, doc_count=doc_count) + IDENTITY
+    system = SMALL_TALK.format(today=today(), username=username, doc_count=doc_count) + SENSITIVE_RULES + IDENTITY
     return clean_answer(invoke_answer(_messages(query, history, memories or [], system=system),
                                       temperature=settings.chat_temperature))
 

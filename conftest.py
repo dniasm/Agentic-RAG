@@ -6,7 +6,10 @@ import tempfile
 
 TEST_DATA = tempfile.mkdtemp(prefix="day7_test_")
 os.environ.update({
-    "QDRANT_URL": "",
+    "QDRANT_URL": "",   # the cloud stores in .env are never used by tests: empty here beats .env
+    "S3_BUCKET": "",
+    "DATABASE_URL": "",
+    "DATABASE_URL_UNPOOLED": "",
     "DATABASE_PATH": os.path.join(TEST_DATA, "app.db"),   # the orchestrator opens none: a test that finds this file made fails
     "LIBRARY_DATA_DIR": os.path.join(TEST_DATA, "library-data"),
     "LOG_DIR": os.path.join(TEST_DATA, "logs"),   # importing backend.app starts the log files: never in the repo's logs/

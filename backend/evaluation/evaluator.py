@@ -83,6 +83,9 @@ Question: {query}
 Judge:
 - sufficient: does the answer actually resolve the question? An answer that says the information
   is not available, is vague, or only addresses part of the question is NOT sufficient.
+  Exception: if the user disclosed something distressing (a death, illness, self-harm, crisis) and the answer
+  deliberately puts care first and holds an unrelated request back until they are ready, that is a complete,
+  sufficient answer (score 4-5, nothing missing).
 - grounded: is every factual claim supported by the context above? (If no context is given, True.)
 - score: 1-5 overall quality.
 - missing: briefly describe what is missing or unsupported, to guide a better search."""

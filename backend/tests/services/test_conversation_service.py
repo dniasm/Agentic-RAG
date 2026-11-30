@@ -231,7 +231,7 @@ def test_orchestrator_functions_keep_their_shapes_and_none_for_not_found():
     assert set(msg) == {"id", "conversation_id", "role", "content", "tool", "meta", "created_at"} and msg["meta"] == {"latency_ms": 5}
     row = db.list_messages(conv["id"])[0]
     assert set(row) == {"id", "conversation_id", "role", "content", "tool", "meta", "created_at", "latency_ms",
-                        "rewritten", "sufficient"}
+                        "rewritten", "sufficient", "version_count", "active_version", "edited", "regenerated", "regenerable"}
     assert (row["meta"], row["latency_ms"], row["rewritten"], row["sufficient"]) == ({"latency_ms": 5}, 5, 0, None)
     db.rename_conversation("someone-else", conv["id"], "hijacked")   # no-ops, as before
     db.delete_conversation("someone-else", conv["id"])
