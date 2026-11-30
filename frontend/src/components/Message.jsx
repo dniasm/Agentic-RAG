@@ -287,10 +287,12 @@ function ExchangeBar({ msg, exchange }) {
         )}
         {msg.regenerated && <span className="px-1">regenerated</span>}
         <span className="flex-1" />
-        <button type="button" className={`${ICON_BTN} ${SHOW}`} disabled={!allowed}
-                onClick={() => onRegenerate(userId)} aria-label="Regenerate this answer" title="Regenerate this answer">
-          <RefreshCw className="w-4 h-4" aria-hidden="true" />
-        </button>
+        {msg.regenerable !== false && (
+          <button type="button" className={`${ICON_BTN} ${SHOW}`} disabled={!allowed}
+                  onClick={() => onRegenerate(userId)} aria-label="Regenerate this answer" title="Regenerate this answer">
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </>
   );

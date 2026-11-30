@@ -64,6 +64,7 @@ export const fromApi = (m) => ({
   activeVersion: m.active_version ?? 1,
   edited: !!m.edited,
   regenerated: !!m.regenerated,
+  regenerable: m.regenerable !== false,   // false: the reply carried out a library action (rename, edit, undo)
   createdAt: m.created_at,
 });
 

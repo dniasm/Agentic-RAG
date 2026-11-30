@@ -73,6 +73,7 @@ export function applyVersion(messages, userMessage, assistantMessage) {
 
 /** The text of the updated user message in a final event (the contract says it is carried; tolerate its shapes). */
 export function userTextFromFinal(data) {
+  if (typeof data?.user_content === 'string') return data.user_content;   // what the server sends
   const u = data?.user_message;
   if (typeof u === 'string') return u;
   return u?.content ?? u?.text ?? data?.user_message_text ?? data?.user_text ?? null;
