@@ -226,6 +226,31 @@ def test_a_busy_chat_is_a_409_and_gives_the_message_back(env):
     assert client.post(f"/conversations/{conv['id']}/messages/{u1}/regenerate", json={}).status_code == 202
 
 
+def test_a_second_request_right_after_an_edit_is_a_409_not_a_wait(env, monkeypatch):
+    client, runs, remembered, allowance = env
+    uid = USERS["tok-a"]["id"]
+    conv, ((u1, a1), *_rest) = make_chat(uid)
+    release = threading.Event()
+
+    def slow(message, user, history, *args, **kwargs):
+        release.wait(10)   # the first run is still generating
+        yield "final", {"answer": "done", "tool": "direct", "intent": "direct", "trace": []}
+    monkeypatch.setattr(chat, "stream_agent", slow)
+    base = f"/conversations/{conv['id']}/messages/{u1}"
+    try:
+        assert client.post(f"{base}/edit", json={"message": "new", "turn_id": "turn-race-001"}).status_code == 202
+        assert client.post(f"{base}/regenerate", json={}).status_code == 409   # at once: no 2 s wait for the first
+        assert client.post(f"{base}/edit", json={"message": "again"}).status_code == 409
+        assert client.put(f"{base}/version", json={"version": 1}).status_code == 409
+        assert allowance.status(uid)[0]["used"] == 1   # only the edit that started was counted
+    finally:
+        release.set()
+    for t in threading.enumerate():
+        if t.name.startswith("chat-"):
+            t.join(5)
+    assert client.post(f"{base}/regenerate", json={}).status_code == 202
+
+
 def test_the_usage_limit_applies(env, monkeypatch):
     client, runs, remembered, _ = env
     monkeypatch.setattr(chat_limits, "allowance", chat_limits.Allowance(windows=[(300, 1, False)], clock=Clock()))
