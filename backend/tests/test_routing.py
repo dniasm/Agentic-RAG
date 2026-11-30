@@ -796,5 +796,47 @@ class PlaceholderGuard(unittest.TestCase):
         self.assertEqual(out["intent"], "rag")
 
 
+class SensitiveSupport(unittest.TestCase):
+    """Care-first handling of distress messages (see tools.SENSITIVE_RULES). No API calls."""
+
+    def test_rules_are_in_every_answer_prompt(self):
+        from backend.tools import FORMAT_RULES, SENSITIVE_RULES, direct_answer
+        marker = "Distress and sensitive situations"
+        self.assertIn(marker, SENSITIVE_RULES)
+        self.assertIn(marker, rag.SYSTEM)
+        self.assertIn("{format_rules}", web_search.SYSTEM)
+        self.assertIn(marker, FORMAT_RULES)
+        self.assertIn(marker, direct_answer.system_prompt(False))
+        self.assertIn(marker, direct_answer.system_prompt(True))
+        captured = []
+        with mock.patch.object(direct_answer, "invoke_answer", side_effect=lambda m, **k: captured.append(m) or "ok"):
+            direct_answer.converse("hi", [], "sam", 0)
+        self.assertIn(marker, captured[0][0].content)
+
+    def test_router_prompt_describes_care_first(self):
+        self.assertIn("CARE FIRST", nodes.ROUTER_PROMPT)
+        self.assertIn("care_first", nodes.Route.model_fields)
+
+    def _route(self, care_first: bool, source: str = "web") -> dict:
+        decision = nodes.Route(
+            message_type="information_request", source_preference=source, reasoning="r", query_is_clear=True,
+            standalone_query="my child died, give me a lasagna recipe", confidence="high",
+            confidence_required=True, care_first=care_first)
+        with mock.patch.object(nodes, "verified_decision", return_value=(decision, [])):
+            return nodes.router_node({"query": "my child died, give me a lasagna recipe", "doc_names": ["a.pdf"]})
+
+    def test_care_first_skips_search_and_documents(self):
+        update = self._route(True)
+        self.assertEqual(update["intent"], "greeting")
+        self.assertEqual(workflow.route_after_router(update), "greeting")
+
+    def test_without_care_first_routing_is_unchanged(self):
+        self.assertEqual(self._route(False)["intent"], "web_search")
+
+    def test_evaluator_prompt_accepts_a_deliberate_deferral(self):
+        from backend.evaluation import evaluator
+        self.assertIn("holds an unrelated request back", evaluator.EVAL_PROMPT)
+
+
 if __name__ == "__main__":
     unittest.main()

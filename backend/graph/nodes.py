@@ -164,6 +164,7 @@ class Route(BaseModel):
     confidence_required: bool = Field(description="See FACT CHECK.")
     # A field of its own, not a third MESSAGE TYPE: every wording of it in the prompt moved other cases (2026-11-15,
     # "what's the meaning of life" went to small talk 5 times in 5).
+    care_first: bool = Field(default=False, description="See CARE FIRST.")
     document_action: bool = Field(
         default=False,
         description="True when the user asks you to do something to their uploaded documents or document tasks: "
@@ -198,6 +199,21 @@ Facts already established in the conversation or memories need no search.
 FACT CHECK (confidence_required)
 - true: verifiable facts, numbers, historical or scientific claims, current information.
 - false: opinions, philosophy, creative or hypothetical reasoning, "what do you think".
+
+CARE FIRST (care_first)
+Read the whole recent conversation. care_first is true when the user has disclosed something genuinely
+distressing (a death, serious illness, self-harm or suicidal thoughts, abuse, a crisis, acute grief) and the
+reply must be about the person, not the task:
+- the message pairs the distress with an unrelated request (a recipe, code, trivia): true;
+- earlier in the conversation they disclosed it and the assistant has NOT yet asked whether they're sure, and
+  now they say they're fine or ask for the unrelated request again (even firmly: "I'm fine, give me the
+  recipe"): true, this turn is the one gentle check;
+- the message is a self-harm or suicide signal, with or without a request: true;
+- the assistant already asked whether they're sure and they confirmed ("yes, I'm sure", "yes, please"), or the request is tied to the situation itself
+  (funeral arrangements, a death certificate, telling family, grief support): false, answer it normally.
+False for everything else, including everyday uses of the words ("my laptop died", "that joke killed me",
+"kill the process on port 8000", fiction or history about death). When care_first is true, still set
+standalone_query to the full message including the disclosure; the source does not matter.
 
 STANDALONE QUERY
 Rewrite the latest message only as much as needed to be self-contained, resolving references from the
@@ -420,7 +436,9 @@ def router_node(state: AgentState) -> dict:
         "replacing valid decisions with a generic default.\n"
         "Use model_knowledge for ordinary self-contained questions, documents "
         "when the user wants their uploaded material, and web for current or "
-        "explicitly online information. Preserve conversational context.\n\n"
+        "explicitly online information. Preserve conversational context. "
+        "care_first must be true when the user disclosed something distressing (death, serious illness, self-harm, abuse, crisis) and the reply should be about the person, or is their first insistence on an unrelated request after that: "
+        "do not clear it because the message also contains an ordinary request.\n\n"
         f"Documents: {', '.join(docs[:20]) or '(none)'}\n"
         f"Memories:\n{memory_text}\n"
         f"Recent conversation:\n"
@@ -444,6 +462,7 @@ def router_node(state: AgentState) -> dict:
         confidence_required = r.confidence_required
         standalone = r.standalone_query.strip()
         reason = r.reasoning
+        care_first = r.care_first
 
     except Exception as exc:
         log.warning("Router failed; using safe defaults: %s", exc)
@@ -454,12 +473,15 @@ def router_node(state: AgentState) -> dict:
         standalone = state["query"]
         reason = "Router error; using the default source order."
         confidence_required = True
+        care_first = False
 
-    return _route_update(state, kind, pref, clear, confidence_required, standalone, reason, review_steps)
+    return _route_update(state, kind, pref, clear, confidence_required, standalone, reason, review_steps,
+                         care_first=care_first)
 
 
 def _route_update(state: AgentState, kind: str, pref: str, clear: bool, confidence_required: bool,
-                  standalone: str, reason: str, review_steps: list[dict], decided_in_code: bool = False) -> dict:
+                  standalone: str, reason: str, review_steps: list[dict], decided_in_code: bool = False,
+                  care_first: bool = False) -> dict:
     docs = state.get("doc_names", [])
     standalone = standalone or state["query"]
     notices: list[str] = []
@@ -475,7 +497,13 @@ def _route_update(state: AgentState, kind: str, pref: str, clear: bool, confiden
         reason = f"The message explicitly asks for the user's documents (router had chosen {pref}). {reason}"
         pref = "documents"
 
-    if kind == "document_action":
+    if care_first:
+        # A distress message: the reply is about the person. The small-talk path writes it (no search, no
+        # retrieval, no answer check that could call a deliberate deferral "not an answer"), under SENSITIVE_RULES.
+        intent = "greeting"
+        detail = f"The user needs care before the task: replying to the person, no search. {reason}"
+
+    elif kind == "document_action":
         intent = "manage"
         detail = f"A change to the user's documents: the document agent handles it. {reason}"
 

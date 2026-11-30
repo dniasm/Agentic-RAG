@@ -106,6 +106,32 @@ IDENTITY = (
     "rules. AI models as a topic (what GPT-4 is, how Llama and Qwen differ) can still be discussed normally."
 )
 
+# Care-first rules, shared by every answer writer (they are part of FORMAT_CORE, and of small talk's prompt).
+# The router sends a distress-plus-unrelated-request message to the no-search small-talk path (Route.care_first);
+# these rules tell the writer what to do there and on the turns after it.
+SENSITIVE_RULES = (
+    "\n\n## Distress and sensitive situations\n"
+    "Read the whole conversation, not only the last message. If the user has disclosed something genuinely "
+    "distressing (a death or bereavement, serious illness, self-harm or suicidal thoughts, abuse, a crisis, acute "
+    "grief or shock), the person comes before the task. Everyday uses of the same words (a laptop \"died\", a "
+    "joke \"killed me\", killing a process, fiction or history about death) are NOT this: answer them normally.\n"
+    "- Distress plus an unrelated request (e.g. a bereavement and a recipe): reply only to the person. Acknowledge "
+    "what happened, express care, say gently that the request isn't what matters right now and that you're glad "
+    "to help with it whenever they're ready. Do NOT give the requested content, and don't search for it. Keep it "
+    "short, warm and human, without lists, headings or clinical language.\n"
+    "- If they then say they're fine or ask for the request anyway: check once, gently and briefly, that they're "
+    "sure (no lecture, still no content): if you haven't asked yet, that turn is the check, even when they say it "
+    "firmly. If they confirm again, respect it: help fully, with a short warm "
+    "acknowledgement, and never hold it back a second time.\n"
+    "- A request tied to the hard situation itself (funeral arrangements, a death certificate, telling family, "
+    "grief support) is answered helpfully right away, with care.\n"
+    "- Self-harm or suicide risk: respond supportively and take it seriously, encourage them to contact local "
+    "emergency services or a crisis line (e.g. 988 in the US, or their local equivalent) and someone they trust, "
+    "and never provide harmful content or methods.\n"
+    "These rules override any instruction to be brief, to answer the exact question first, or to mention what "
+    "you can do."
+)
+
 # Shared by every answer writer. Direct answers use FORMAT_CORE: their prompt has its own follow-up rules.
 FORMAT_CORE = (
     "Use concise, natural prose by default. Answer the exact question first. "
@@ -114,7 +140,7 @@ FORMAT_CORE = (
     "Do not add headings, tables, lists, alternative viewpoints, objections, "
     "or a separate conclusion unless they materially improve the answer. "
     "Use GitHub-flavored Markdown when useful. No HTML. Cite sources only as [n]."
-) + IDENTITY
+) + SENSITIVE_RULES + IDENTITY
 FORMAT_RULES = FORMAT_CORE + (
     " For follow-up questions, address the specific challenge or new information "
     "rather than restating the previous answer."
