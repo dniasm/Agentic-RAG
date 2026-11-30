@@ -26,6 +26,8 @@ class AgentState(TypedDict, total=False):
     query_is_clear: bool
     confidence_required: bool       # whether a direct answer must pass the factual knowledge gate
     route_reason: str
+    care_first_reason: str          # which layer made the turn care-first: emergency_regex | classifier:<label> | router
+    care_severity: str              # distress | emergency | self_harm (empty when not care-first)
     tried_sources: list[str]        # sources already attempted, in order (rag / web_search / direct)
     notices: list[str]              # user-facing notes about which source answered and why
 

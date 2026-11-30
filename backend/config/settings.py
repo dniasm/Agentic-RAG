@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     fast_llm_model: str = "openai/gpt-oss-20b"    # routing and other short decisions
     # Memory extraction: its own Groq rate limit, and no hidden reasoning tokens (gpt-oss always reasons).
     memory_llm_model: str = "qwen/qwen3.8-27b"
+    # Care-first safety classifier (backend/graph/sensitivity.py): Qwen by default, swappable on its own.
+    sensitivity_model: str = "qwen/qwen3.8-27b"
     llm_temperature: float = 0.0
     # Small talk and open questions (opinions, personal scenarios): a warmer, less repetitive voice.
     # Factual answers keep LLM_TEMPERATURE.

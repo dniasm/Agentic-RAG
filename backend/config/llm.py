@@ -146,6 +146,12 @@ def get_memory_llm(key: int = 0) -> ChatGroq:
 
 
 @lru_cache
+def get_sensitivity_llm(key: int = 0) -> ChatGroq:
+    """The care-first classifier (settings.sensitivity_model): one short JSON label, so a few output tokens."""
+    return groq_chat(key, model=settings.sensitivity_model, temperature=0, max_tokens=24, max_retries=0, timeout=4)
+
+
+@lru_cache
 def get_judge_llm(key: int = 0) -> ChatGroq:
     """Large model for reviews and answer evaluation: deterministic, with lighter hidden reasoning.
     Same verdicts in testing, ~60% fewer output tokens, which matters under the free tier's TPM limit."""
@@ -173,6 +179,11 @@ def get_backup_writer(temperature: float | None = None, key: int = 0) -> ChatGro
 def invoke_memory(prompt, config=None):
     """The memory model (Qwen), on the first Groq key with capacity."""
     return call_with_keys(settings.memory_llm_model, get_memory_llm, lambda llm: llm.invoke(prompt, config))
+
+
+def invoke_sensitivity(prompt):
+    """The care-first classifier's model, on the first Groq key with capacity."""
+    return call_with_keys(settings.sensitivity_model, get_sensitivity_llm, lambda llm: llm.invoke(prompt).content)
 
 
 # ---------------------------------------------------------------- answer writing with quota fallback
