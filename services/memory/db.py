@@ -1,13 +1,13 @@
 """Memory service SQL: remembered facts, one row per value (a key such as "hobbies" can hold many values), every read
 scoped by user id. Plain sync functions; the servicer runs them on a thread.
 
-memory.db is this service's own file (services.common.sqlite_db). `user_id` is the User service's id kept as a plain
+memory.db is this service's own file (services.common.db; the `memory` schema on Postgres). `user_id` is the User service's id kept as a plain
 value: there is no foreign key to a table that lives in another service.
 """
 import uuid
 from datetime import datetime, timezone
 
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS user_facts (
@@ -22,9 +22,23 @@ CREATE TABLE IF NOT EXISTS user_facts (
 CREATE INDEX IF NOT EXISTS idx_facts_user ON user_facts(user_id, memory_key);
 """
 
+PG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS user_facts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    memory_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    seq BIGSERIAL                  -- insertion order (SQLite's rowid)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_facts_unique ON user_facts(user_id, memory_key, lower(value));   -- ignoring case
+CREATE INDEX IF NOT EXISTS idx_facts_user ON user_facts(user_id, memory_key);
+"""
 
-def open_db(path=None) -> ServiceDB:
-    return ServiceDB("memory", SCHEMA, path)
+
+def open_db(path=None, **options) -> ServiceDB:
+    return ServiceDB("memory", SCHEMA, path, pg_schema=PG_SCHEMA, **options)
 
 
 def _now() -> str:
@@ -42,7 +56,7 @@ def list_facts(db: ServiceDB, user_id: str) -> list[dict]:
     _need(user_id=user_id)
     with db.tx() as c:
         rows = c.execute("SELECT memory_key, value, updated_at FROM user_facts WHERE user_id = ? "
-                         "ORDER BY created_at, rowid", (user_id,)).fetchall()
+                         f"ORDER BY created_at, {db.rowid}", (user_id,)).fetchall()
     grouped: dict[str, dict] = {}
     for r in rows:
         g = grouped.setdefault(r["memory_key"], {"memory_key": r["memory_key"], "values": [], "updated_at": ""})
@@ -53,7 +67,7 @@ def list_facts(db: ServiceDB, user_id: str) -> list[dict]:
 
 def _add(c, user_id: str, memory_key: str, value: str) -> None:
     now = _now()
-    cur = c.execute("UPDATE user_facts SET updated_at = ? WHERE user_id = ? AND memory_key = ? AND value = ?",
+    cur = c.execute("UPDATE user_facts SET updated_at = ? WHERE user_id = ? AND memory_key = ? AND lower(value) = lower(?)",
                     (now, user_id, memory_key, value))
     if cur.rowcount == 0:
         c.execute("INSERT INTO user_facts (id, user_id, memory_key, value, created_at, updated_at) "
@@ -70,7 +84,7 @@ def set_fact(db: ServiceDB, user_id: str, memory_key: str, value: str) -> None:
     """Make `value` the key's only value, in one transaction."""
     _need(user_id=user_id, memory_key=memory_key, value=value)
     with db.tx() as c:
-        c.execute("DELETE FROM user_facts WHERE user_id = ? AND memory_key = ? AND value != ?",
+        c.execute("DELETE FROM user_facts WHERE user_id = ? AND memory_key = ? AND lower(value) != lower(?)",
                   (user_id, memory_key, value))
         _add(c, user_id, memory_key, value)
 
@@ -81,7 +95,7 @@ def delete_fact(db: ServiceDB, user_id: str, memory_key: str, value: str | None)
         if value is None:
             cur = c.execute("DELETE FROM user_facts WHERE user_id = ? AND memory_key = ?", (user_id, memory_key))
         else:
-            cur = c.execute("DELETE FROM user_facts WHERE user_id = ? AND memory_key = ? AND value = ?",
+            cur = c.execute("DELETE FROM user_facts WHERE user_id = ? AND memory_key = ? AND lower(value) = lower(?)",
                             (user_id, memory_key, value))
         return cur.rowcount
 
@@ -94,8 +108,9 @@ def import_facts(db: ServiceDB, facts: list[dict]) -> int:
         for f in facts:
             _need(id=f["id"], user_id=f["user_id"], memory_key=f["memory_key"], value=f["value"])
             created += c.execute(
-                "INSERT OR IGNORE INTO user_facts (id, user_id, memory_key, value, created_at, updated_at) "
-                "VALUES (:id, :user_id, :memory_key, :value, :created_at, :updated_at)", f).rowcount
+                "INSERT INTO user_facts (id, user_id, memory_key, value, created_at, updated_at) "
+                "VALUES (:id, :user_id, :memory_key, :value, :created_at, :updated_at) ON CONFLICT DO NOTHING",
+                f).rowcount
     return created
 
 

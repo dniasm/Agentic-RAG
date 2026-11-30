@@ -15,7 +15,7 @@ from agentic_rag_proto import memory_pb2_grpc as pb_grpc
 from backend.config import voyage
 from backend.config.voyage import VoyageBusy
 from services.common.server import Service, serve
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB
 from services.memory import db as store
 from services.memory.vectors import EpisodeStore
 

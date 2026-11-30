@@ -35,8 +35,8 @@ migrate = _load_migrate()
 
 
 @pytest.fixture
-def running(tmp_path):
-    service = RunningService(lambda: build_service(store.open_db(tmp_path / "memory.db"),
+def running(tmp_path, make_db):
+    service = RunningService(lambda: build_service(make_db(store, "memory"),
                                                    EpisodeStore(tmp_path / "qdrant"))).start()
     yield service
     service.stop()

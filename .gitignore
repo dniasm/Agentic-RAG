@@ -33,3 +33,5 @@ backend/vector_db/qdrant_data.before-merge/
 
 # logs (services/common/log.py, scripts/logs.py)
 logs/
+.neon
+node_modules/

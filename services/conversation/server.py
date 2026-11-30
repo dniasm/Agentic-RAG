@@ -12,7 +12,7 @@ from agentic_rag_proto import conversation_pb2 as pb
 from agentic_rag_proto import conversation_pb2_grpc as pb_grpc
 from services.common.log import audit
 from services.common.server import Service, serve
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB
 from services.conversation import db as store
 
 log = logging.getLogger(__name__)

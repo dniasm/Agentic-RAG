@@ -280,7 +280,7 @@ service ports, which compose does not publish; run them before switching to Dock
 ### Deploying (Render + Vercel)
 
 The backend (four gRPC services + orchestrator) runs as ONE Docker web service on Render with one persistent disk
-(`/data`: the services' databases and Qdrant folders, document files, logs); the built frontend runs on Vercel, which
+(`/data`: the services' databases and Qdrant folders, document files, logs; or the cloud stores below); the built frontend runs on Vercel, which
 forwards `/api/*` to Render, so the login cookie stays first-party on the Vercel domain (`SameSite=Lax`, `Secure`).
 Vercel cannot proxy WebSockets, so the page asks `POST /api/ws/ticket` (over that proxy) for a one-time 60-second
 ticket and opens `wss://<render>/api/ws?ticket=...` directly; logging out still closes that socket. The Render service
@@ -289,7 +289,20 @@ It starts with no data. `render.yaml` uses Render's **free** plan (a demo): ther
 chats, documents) is wiped on each restart, redeploy and wake from sleep (free services sleep after 15 minutes idle;
 the first visit after that takes about a minute), and `SIGNUP_CODE_FOR_FIRST=true` makes even the first sign-up need
 `SIGNUP_CODE`, so nobody can claim an admin username after a wipe. To keep data, set `plan: starter` and uncomment
-the `disk:` block (Starter plus 1 GB of disk, about $7.25 a month).
+the `disk:` block (Starter plus 1 GB of disk, about $7.25 a month), or keep the free plan and use the cloud stores below.
+
+**Keeping data on the free plan (cloud stores).** Each part is optional and switched on by its variables; `/data` then
+only caches:
+
+| What | Where | Render variables |
+|---|---|---|
+| The four services' databases (each its own schema: `user_svc`, `conversation`, `memory`, `document`) | Neon Postgres, same region as Render (Oregon by default) | `DATABASE_URL`: Neon's **direct** (non-pooled) connection string with `sslmode=require`; the pooler loses the per-connection schema |
+| Memory episodes and document passages (separate collections) | Qdrant Cloud free cluster | `QDRANT_URL`, `QDRANT_API_KEY` |
+| Library files and their edit/undo versions | Any S3-compatible bucket (Neon object storage, R2, ...) | `S3_BUCKET` (turns it on), `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` (`auto`), optional `S3_PREFIX` |
+
+Logs and font caches stay on `/data` and are lost on restart. To start the cloud stores from local data instead of
+empty, run `scripts/copy_to_cloud.py` once from your machine with the same variables in `.env` (see its `--help`);
+it refuses to write into stores that already hold data and checks the counts afterwards.
 
 1. **Render, backend.** dashboard.render.com > **New** > **Blueprint** > connect the GitHub repo > branch
    `microservices` > Render reads `render.yaml`. Fill the prompted variables (the rest are set by the file):
