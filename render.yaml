@@ -6,8 +6,9 @@ services:
   - type: web
     name: agentic-rag
     runtime: docker
-    # FREE plan, demo only: no persistent disk, so /data is wiped on every restart, redeploy and wake from sleep
-    # (free services sleep after 15 min idle). For data that lasts: plan: starter + the disk below.
+    # FREE plan: no persistent disk, so /data is wiped on every restart, redeploy and wake from sleep (free services
+    # sleep after 15 min idle). Data lasts anyway when the cloud stores below are set: the service databases in
+    # Postgres (Neon), vectors in Qdrant Cloud, library files in an S3-compatible bucket; /data is then only a cache.
     plan: free
     branch: main
     dockerfilePath: ./Dockerfile
@@ -34,6 +35,23 @@ services:
         value: /data/logs
       - key: PYTHONUNBUFFERED
         value: "1"
+      # --- cloud stores: what survives a restart on the free plan (leave all empty to keep everything on /data) ---
+      - key: DATABASE_URL         # Neon's DIRECT (non-pooled) URL with sslmode=require; each service gets its own schema
+        sync: false
+      - key: QDRANT_URL           # Qdrant Cloud cluster URL (memory and document use separate collections in it)
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: S3_BUCKET            # setting the bucket turns the object store on for library files and edit versions
+        sync: false
+      - key: S3_ENDPOINT_URL      # the bucket's S3 endpoint (Neon object storage, R2, ...)
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_REGION            # "auto" works for most S3-compatible stores
+        value: auto
       # --- behind Render's (and Vercel's) proxy ---
       - key: FORWARDED_ALLOW_IPS  # uvicorn reads X-Forwarded-For/Proto from the proxy in front of it
         value: "*"
