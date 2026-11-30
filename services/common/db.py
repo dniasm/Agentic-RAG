@@ -37,8 +37,14 @@ PG_NAMESPACES = {"user": "user_svc"}   # `user` is a reserved word in Postgres
 def database_url(name: str) -> str | None:
     """`<NAME>_DATABASE_URL`, else `DATABASE_URL_UNPOOLED` (Neon's direct URL: the schema is set per connection, which
     its pooler would lose), else `DATABASE_URL`, else None (SQLite)."""
-    return (os.environ.get(f"{name.upper()}_DATABASE_URL") or os.environ.get("DATABASE_URL_UNPOOLED")
-            or os.environ.get("DATABASE_URL") or None)
+    url = (os.environ.get(f"{name.upper()}_DATABASE_URL") or os.environ.get("DATABASE_URL_UNPOOLED")
+           or os.environ.get("DATABASE_URL") or "")
+    return url.strip().strip("'\"").strip() or None   # a value pasted with its .env quotes or spaces still works
+
+
+def redact(text: str) -> str:
+    """`text` with any password in a connection URL replaced by ***, so errors never print a credential."""
+    return re.sub(r"(\w+://[^:/@\s]+:)[^@\s]+@", r"\1***@", str(text))
 
 
 def to_pg_schema(schema: str) -> str:
@@ -169,8 +175,11 @@ class ServiceDB:
     def _connect_pg(self) -> None:
         import psycopg
         from psycopg import sql
-        conn = psycopg.connect(self.url, autocommit=True, row_factory=_row_factory, prepare_threshold=None,
-                               connect_timeout=30)
+        try:
+            conn = psycopg.connect(self.url, autocommit=True, row_factory=_row_factory, prepare_threshold=None,
+                                   connect_timeout=30)
+        except psycopg.Error as e:   # libpq may echo the whole URL (password included) in its message
+            raise type(e)(redact(e)) from None
         try:
             ident = sql.Identifier(self.namespace)
             if not self._ready:
