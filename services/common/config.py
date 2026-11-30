@@ -39,5 +39,14 @@ def listen_address(name: str) -> str:
     return f"{host}:{address.rsplit(':', 1)[1]}" if host else address
 
 
+def event_subscribers() -> list[str]:
+    """Addresses the Conversation service pushes its events to (comma separated; CONVERSATION_EVENT_SUBSCRIBERS).
+    Unset: the Memory service's address. Set to an empty string: no subscribers, events just stay recorded."""
+    raw = os.environ.get("CONVERSATION_EVENT_SUBSCRIBERS")
+    if raw is None:
+        return [service_address("memory")]
+    return [a.strip() for a in raw.split(",") if a.strip()]
+
+
 def data_dir() -> Path:
     return Path(os.environ.get("SERVICES_DATA_DIR") or DEFAULT_DATA_DIR)

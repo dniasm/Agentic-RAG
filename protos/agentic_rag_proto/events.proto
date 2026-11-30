@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+// Asynchronous service-to-service events. A service that owns the fact ("a conversation was deleted") records the event
+// in its own database in the same transaction as the change (a transactional outbox) and then pushes it to every
+// subscriber with Deliver, retrying until the subscriber acknowledges. A subscriber (today: the Memory service) implements
+// EventSink; the publisher never waits for it on the caller's request path.
+//
+// Delivery is at least once, so a subscriber must handle the same event twice. An event type a subscriber does not know is
+// acknowledged and ignored (handled = false), never an error: new event types can be published before every subscriber
+// is upgraded.
+//
+// Errors: INVALID_ARGUMENT (an event of a known type with a missing field), UNAVAILABLE / DEADLINE_EXCEEDED (the
+// publisher keeps the event pending and tries again later).
+package agentic_rag.v1;
+
+service EventSink {
+  rpc Deliver(Event) returns (DeliverReply);
+}
+
+message Event {
+  string id = 1;               // unique per event (the outbox row's id): lets a subscriber recognise a repeat
+  string type = 2;             // "conversation.deleted"
+  string user_id = 3;
+  string conversation_id = 4;
+  int64 created_at = 5;        // when the change committed, milliseconds since the epoch
+}
+
+message DeliverReply {
+  bool handled = 1;            // false: the type is not one this subscriber acts on
+}
