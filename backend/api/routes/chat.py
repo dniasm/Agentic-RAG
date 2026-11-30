@@ -398,8 +398,10 @@ def _conversation_lock(conv_id: str | None) -> threading.Lock:
 BUSY_WAIT_SECONDS = 2.0   # a second message waits this long for the first, then gets a 409
 
 
-def _take(lock: threading.Lock) -> None:
-    if not lock.acquire(timeout=BUSY_WAIT_SECONDS):
+def _take(lock: threading.Lock, wait: float | None = None) -> None:
+    """Claim the conversation (synchronously, before any 202): a chat message waits BUSY_WAIT_SECONDS for the run
+    before it, an edit / regenerate / version flip (wait=0) is refused at once."""
+    if not lock.acquire(timeout=BUSY_WAIT_SECONDS if wait is None else wait):
         raise HTTPException(status_code=409, detail="Still working on your previous message in this chat.")
 
 
@@ -611,7 +613,7 @@ def _start_exchange(conv_id: str, uid: str, user: dict, turn_id: str | None, new
     token = _allow(user["id"])
     lock = _conversation_lock(conv_id)
     try:
-        _take(lock)
+        _take(lock, wait=0)
     except BaseException:
         chat_limits.allowance.refund(user["id"], token)
         raise
@@ -663,7 +665,7 @@ def set_message_version(conv_id: str, uid: str, body: VersionBody, user: dict = 
     if not db.get_conversation(user["id"], conv_id):
         raise HTTPException(status_code=404, detail="Conversation not found")
     lock = _conversation_lock(conv_id)
-    _take(lock)
+    _take(lock, wait=0)
     try:
         user_msg, reply = convs.set_version(user["id"], conv_id, uid, body.version)
     except LookupError:
