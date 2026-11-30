@@ -21,7 +21,7 @@ class Conversation(_message.Message):
     def __init__(self, id: _Optional[str] = ..., user_id: _Optional[str] = ..., title: _Optional[str] = ..., created_at: _Optional[str] = ..., updated_at: _Optional[str] = ...) -> None: ...
 
 class Message(_message.Message):
-    __slots__ = ("id", "conversation_id", "role", "content", "tool", "meta_json", "created_at", "latency_ms", "rewritten", "sufficient")
+    __slots__ = ("id", "conversation_id", "role", "content", "tool", "meta_json", "created_at", "latency_ms", "rewritten", "sufficient", "version_count", "active_version", "edited", "regenerated")
     ID_FIELD_NUMBER: _ClassVar[int]
     CONVERSATION_ID_FIELD_NUMBER: _ClassVar[int]
     ROLE_FIELD_NUMBER: _ClassVar[int]
@@ -32,6 +32,10 @@ class Message(_message.Message):
     LATENCY_MS_FIELD_NUMBER: _ClassVar[int]
     REWRITTEN_FIELD_NUMBER: _ClassVar[int]
     SUFFICIENT_FIELD_NUMBER: _ClassVar[int]
+    VERSION_COUNT_FIELD_NUMBER: _ClassVar[int]
+    ACTIVE_VERSION_FIELD_NUMBER: _ClassVar[int]
+    EDITED_FIELD_NUMBER: _ClassVar[int]
+    REGENERATED_FIELD_NUMBER: _ClassVar[int]
     id: str
     conversation_id: str
     role: str
@@ -42,7 +46,11 @@ class Message(_message.Message):
     latency_ms: int
     rewritten: bool
     sufficient: bool
-    def __init__(self, id: _Optional[str] = ..., conversation_id: _Optional[str] = ..., role: _Optional[str] = ..., content: _Optional[str] = ..., tool: _Optional[str] = ..., meta_json: _Optional[str] = ..., created_at: _Optional[str] = ..., latency_ms: _Optional[int] = ..., rewritten: _Optional[bool] = ..., sufficient: _Optional[bool] = ...) -> None: ...
+    version_count: int
+    active_version: int
+    edited: bool
+    regenerated: bool
+    def __init__(self, id: _Optional[str] = ..., conversation_id: _Optional[str] = ..., role: _Optional[str] = ..., content: _Optional[str] = ..., tool: _Optional[str] = ..., meta_json: _Optional[str] = ..., created_at: _Optional[str] = ..., latency_ms: _Optional[int] = ..., rewritten: _Optional[bool] = ..., sufficient: _Optional[bool] = ..., version_count: _Optional[int] = ..., active_version: _Optional[int] = ..., edited: _Optional[bool] = ..., regenerated: _Optional[bool] = ...) -> None: ...
 
 class CreateConversationRequest(_message.Message):
     __slots__ = ("user_id", "title")
@@ -168,3 +176,45 @@ class ImportConversationReply(_message.Message):
     conversation_created: bool
     messages_created: int
     def __init__(self, conversation_created: _Optional[bool] = ..., messages_created: _Optional[int] = ...) -> None: ...
+
+class CommitVersionRequest(_message.Message):
+    __slots__ = ("user_id", "conversation_id", "user_message_id", "kind", "user_content", "assistant_content", "tool", "meta_json", "assistant_message_id")
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
+    CONVERSATION_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_MESSAGE_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    USER_CONTENT_FIELD_NUMBER: _ClassVar[int]
+    ASSISTANT_CONTENT_FIELD_NUMBER: _ClassVar[int]
+    TOOL_FIELD_NUMBER: _ClassVar[int]
+    META_JSON_FIELD_NUMBER: _ClassVar[int]
+    ASSISTANT_MESSAGE_ID_FIELD_NUMBER: _ClassVar[int]
+    user_id: str
+    conversation_id: str
+    user_message_id: str
+    kind: str
+    user_content: str
+    assistant_content: str
+    tool: str
+    meta_json: str
+    assistant_message_id: str
+    def __init__(self, user_id: _Optional[str] = ..., conversation_id: _Optional[str] = ..., user_message_id: _Optional[str] = ..., kind: _Optional[str] = ..., user_content: _Optional[str] = ..., assistant_content: _Optional[str] = ..., tool: _Optional[str] = ..., meta_json: _Optional[str] = ..., assistant_message_id: _Optional[str] = ...) -> None: ...
+
+class SetVersionRequest(_message.Message):
+    __slots__ = ("user_id", "conversation_id", "user_message_id", "version")
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
+    CONVERSATION_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_MESSAGE_ID_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    user_id: str
+    conversation_id: str
+    user_message_id: str
+    version: int
+    def __init__(self, user_id: _Optional[str] = ..., conversation_id: _Optional[str] = ..., user_message_id: _Optional[str] = ..., version: _Optional[int] = ...) -> None: ...
+
+class VersionReply(_message.Message):
+    __slots__ = ("user_message", "assistant_message")
+    USER_MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    ASSISTANT_MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    user_message: Message
+    assistant_message: Message
+    def __init__(self, user_message: _Optional[_Union[Message, _Mapping]] = ..., assistant_message: _Optional[_Union[Message, _Mapping]] = ...) -> None: ...

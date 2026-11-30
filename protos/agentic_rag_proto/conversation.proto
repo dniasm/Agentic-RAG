@@ -25,6 +25,13 @@ service ConversationService {
   // Idempotent bulk copy for scripts/migrate_conversations.py: rows keep their ids and timestamps; ones already
   // there are left alone.
   rpc ImportConversation(ImportConversationRequest) returns (ImportConversationReply);
+  // Edit a user message or regenerate its reply: saves the new version of that exchange (user text + reply) and makes
+  // it the active one, copying it into the exchange's two message rows. The first call also records the exchange as
+  // it was as version 1. kind is "edit" or "regenerate". NOT_FOUND: not the user's conversation, or no such message;
+  // INVALID_ARGUMENT: not a user message, empty edit text, unknown kind.
+  rpc CommitVersion(CommitVersionRequest) returns (VersionReply);
+  // Make version `version` (1-based) of an exchange the active one. INVALID_ARGUMENT when it does not exist.
+  rpc SetVersion(SetVersionRequest) returns (VersionReply);
 }
 
 message Conversation {
@@ -47,6 +54,12 @@ message Message {
   optional int32 latency_ms = 8;
   bool rewritten = 9;
   optional bool sufficient = 10;
+  // The exchange (this user message and the reply after it) has version_count versions, active_version of them
+  // shown; both messages of an exchange carry the same two numbers (1 and 1 when never edited or regenerated).
+  int32 version_count = 11;
+  int32 active_version = 12;
+  bool edited = 13;       // user message whose text differs from version 1's (or whose active version is an edit)
+  bool regenerated = 14;  // assistant message whose active version is a regenerate
 }
 
 message CreateConversationRequest {
@@ -119,4 +132,28 @@ message ImportConversationRequest {
 message ImportConversationReply {
   bool conversation_created = 1;
   int32 messages_created = 2;
+}
+
+message CommitVersionRequest {
+  string user_id = 1;
+  string conversation_id = 2;
+  string user_message_id = 3;
+  string kind = 4;                 // edit | regenerate
+  string user_content = 5;         // edit: the new text; regenerate: ignored (the text stays)
+  string assistant_content = 6;
+  optional string tool = 7;
+  string meta_json = 8;            // empty = {}
+  string assistant_message_id = 9; // used only when the exchange has no reply yet (the id the new one gets)
+}
+
+message SetVersionRequest {
+  string user_id = 1;
+  string conversation_id = 2;
+  string user_message_id = 3;
+  int32 version = 4;
+}
+
+message VersionReply {
+  Message user_message = 1;
+  Message assistant_message = 2;  // unset when the active version has no reply
 }
