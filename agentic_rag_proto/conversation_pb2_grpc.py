@@ -84,6 +84,16 @@ class ConversationServiceStub:
                 request_serializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationReply.FromString,
                 _registered_method=True)
+        self.CommitVersion = channel.unary_unary(
+                '/agentic_rag.v1.ConversationService/CommitVersion',
+                request_serializer=agentic__rag__proto_dot_conversation__pb2.CommitVersionRequest.SerializeToString,
+                response_deserializer=agentic__rag__proto_dot_conversation__pb2.VersionReply.FromString,
+                _registered_method=True)
+        self.SetVersion = channel.unary_unary(
+                '/agentic_rag.v1.ConversationService/SetVersion',
+                request_serializer=agentic__rag__proto_dot_conversation__pb2.SetVersionRequest.SerializeToString,
+                response_deserializer=agentic__rag__proto_dot_conversation__pb2.VersionReply.FromString,
+                _registered_method=True)
 
 
 class ConversationServiceServicer:
@@ -158,6 +168,23 @@ class ConversationServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def CommitVersion(self, request, context):
+        """Edit a user message or regenerate its reply: saves the new version of that exchange (user text + reply) and makes
+        it the active one, copying it into the exchange's two message rows. The first call also records the exchange as
+        it was as version 1. kind is "edit" or "regenerate". NOT_FOUND: not the user's conversation, or no such message;
+        INVALID_ARGUMENT: not a user message, empty edit text, unknown kind.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetVersion(self, request, context):
+        """Make version `version` (1-based) of an exchange the active one. INVALID_ARGUMENT when it does not exist.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_ConversationServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -210,6 +237,16 @@ def add_ConversationServiceServicer_to_server(servicer, server):
                     servicer.ImportConversation,
                     request_deserializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_conversation__pb2.ImportConversationReply.SerializeToString,
+            ),
+            'CommitVersion': grpc.unary_unary_rpc_method_handler(
+                    servicer.CommitVersion,
+                    request_deserializer=agentic__rag__proto_dot_conversation__pb2.CommitVersionRequest.FromString,
+                    response_serializer=agentic__rag__proto_dot_conversation__pb2.VersionReply.SerializeToString,
+            ),
+            'SetVersion': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetVersion,
+                    request_deserializer=agentic__rag__proto_dot_conversation__pb2.SetVersionRequest.FromString,
+                    response_serializer=agentic__rag__proto_dot_conversation__pb2.VersionReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -482,6 +519,60 @@ class ConversationService:
             '/agentic_rag.v1.ConversationService/ImportConversation',
             agentic__rag__proto_dot_conversation__pb2.ImportConversationRequest.SerializeToString,
             agentic__rag__proto_dot_conversation__pb2.ImportConversationReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CommitVersion(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agentic_rag.v1.ConversationService/CommitVersion',
+            agentic__rag__proto_dot_conversation__pb2.CommitVersionRequest.SerializeToString,
+            agentic__rag__proto_dot_conversation__pb2.VersionReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetVersion(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agentic_rag.v1.ConversationService/SetVersion',
+            agentic__rag__proto_dot_conversation__pb2.SetVersionRequest.SerializeToString,
+            agentic__rag__proto_dot_conversation__pb2.VersionReply.FromString,
             options,
             channel_credentials,
             insecure,

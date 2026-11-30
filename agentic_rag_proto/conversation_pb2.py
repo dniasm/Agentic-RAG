@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n$agentic_rag_proto/conversation.proto\x12\x0e\x61gentic_rag.v1\"b\n\x0c\x43onversation\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0f\n\x07user_id\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\x12\x12\n\ncreated_at\x18\x04 \x01(\t\x12\x12\n\nupdated_at\x18\x05 \x01(\t\"\xf3\x01\n\x07Message\x12\n\n\x02id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\x0c\n\x04role\x18\x03 \x01(\t\x12\x0f\n\x07\x63ontent\x18\x04 \x01(\t\x12\x11\n\x04tool\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x11\n\tmeta_json\x18\x06 \x01(\t\x12\x12\n\ncreated_at\x18\x07 \x01(\t\x12\x17\n\nlatency_ms\x18\x08 \x01(\x05H\x01\x88\x01\x01\x12\x11\n\trewritten\x18\t \x01(\x08\x12\x17\n\nsufficient\x18\n \x01(\x08H\x02\x88\x01\x01\x42\x07\n\x05_toolB\r\n\x0b_latency_msB\r\n\x0b_sufficient\";\n\x19\x43reateConversationRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\r\n\x05title\x18\x02 \x01(\t\";\n\x0f\x43onversationRef\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\"+\n\x18ListConversationsRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\"M\n\x16ListConversationsReply\x12\x33\n\rconversations\x18\x01 \x03(\x0b\x32\x1c.agentic_rag.v1.Conversation\"T\n\x19RenameConversationRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\"\x19\n\x17\x44\x65leteConversationReply\"z\n\x11\x41\x64\x64MessageRequest\x12\x17\n\x0f\x63onversation_id\x18\x01 \x01(\t\x12\x0c\n\x04role\x18\x02 \x01(\t\x12\x0f\n\x07\x63ontent\x18\x03 \x01(\t\x12\x11\n\x04tool\x18\x04 \x01(\tH\x00\x88\x01\x01\x12\x11\n\tmeta_json\x18\x05 \x01(\tB\x07\n\x05_tool\"=\n\x13ListMessagesRequest\x12\x17\n\x0f\x63onversation_id\x18\x01 \x01(\t\x12\r\n\x05limit\x18\x02 \x01(\x05\"@\n\x17ListToolMessagesRequest\x12\x17\n\x0f\x63onversation_id\x18\x01 \x01(\t\x12\x0c\n\x04tool\x18\x02 \x01(\t\">\n\x11ListMessagesReply\x12)\n\x08messages\x18\x01 \x03(\x0b\x32\x17.agentic_rag.v1.Message\"\"\n\x0fGetStatsRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\"\xfc\x01\n\x05Stats\x12\x15\n\rconversations\x18\x01 \x01(\x05\x12\x0f\n\x07queries\x18\x02 \x01(\x05\x12\x32\n\x07\x62y_tool\x18\x03 \x03(\x0b\x32!.agentic_rag.v1.Stats.ByToolEntry\x12\x19\n\x11queries_rewritten\x18\x04 \x01(\x05\x12\x19\n\x11\x61nswers_evaluated\x18\x05 \x01(\x05\x12\x1a\n\x12\x61nswers_sufficient\x18\x06 \x01(\x05\x12\x16\n\x0e\x61vg_latency_ms\x18\x07 \x01(\x05\x1a-\n\x0b\x42yToolEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x05:\x02\x38\x01\"z\n\x19ImportConversationRequest\x12\x32\n\x0c\x63onversation\x18\x01 \x01(\x0b\x32\x1c.agentic_rag.v1.Conversation\x12)\n\x08messages\x18\x02 \x03(\x0b\x32\x17.agentic_rag.v1.Message\"Q\n\x17ImportConversationReply\x12\x1c\n\x14\x63onversation_created\x18\x01 \x01(\x08\x12\x18\n\x10messages_created\x18\x02 \x01(\x05\x32\x9c\x07\n\x13\x43onversationService\x12]\n\x12\x43reateConversation\x12).agentic_rag.v1.CreateConversationRequest\x1a\x1c.agentic_rag.v1.Conversation\x12P\n\x0fGetConversation\x12\x1f.agentic_rag.v1.ConversationRef\x1a\x1c.agentic_rag.v1.Conversation\x12\x65\n\x11ListConversations\x12(.agentic_rag.v1.ListConversationsRequest\x1a&.agentic_rag.v1.ListConversationsReply\x12]\n\x12RenameConversation\x12).agentic_rag.v1.RenameConversationRequest\x1a\x1c.agentic_rag.v1.Conversation\x12^\n\x12\x44\x65leteConversation\x12\x1f.agentic_rag.v1.ConversationRef\x1a\'.agentic_rag.v1.DeleteConversationReply\x12H\n\nAddMessage\x12!.agentic_rag.v1.AddMessageRequest\x1a\x17.agentic_rag.v1.Message\x12V\n\x0cListMessages\x12#.agentic_rag.v1.ListMessagesRequest\x1a!.agentic_rag.v1.ListMessagesReply\x12^\n\x10ListToolMessages\x12\'.agentic_rag.v1.ListToolMessagesRequest\x1a!.agentic_rag.v1.ListMessagesReply\x12\x42\n\x08GetStats\x12\x1f.agentic_rag.v1.GetStatsRequest\x1a\x15.agentic_rag.v1.Stats\x12h\n\x12ImportConversation\x12).agentic_rag.v1.ImportConversationRequest\x1a\'.agentic_rag.v1.ImportConversationReplyb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n$agentic_rag_proto/conversation.proto\x12\x0e\x61gentic_rag.v1\"b\n\x0c\x43onversation\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0f\n\x07user_id\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\x12\x12\n\ncreated_at\x18\x04 \x01(\t\x12\x12\n\nupdated_at\x18\x05 \x01(\t\"\xc7\x02\n\x07Message\x12\n\n\x02id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\x0c\n\x04role\x18\x03 \x01(\t\x12\x0f\n\x07\x63ontent\x18\x04 \x01(\t\x12\x11\n\x04tool\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x11\n\tmeta_json\x18\x06 \x01(\t\x12\x12\n\ncreated_at\x18\x07 \x01(\t\x12\x17\n\nlatency_ms\x18\x08 \x01(\x05H\x01\x88\x01\x01\x12\x11\n\trewritten\x18\t \x01(\x08\x12\x17\n\nsufficient\x18\n \x01(\x08H\x02\x88\x01\x01\x12\x15\n\rversion_count\x18\x0b \x01(\x05\x12\x16\n\x0e\x61\x63tive_version\x18\x0c \x01(\x05\x12\x0e\n\x06\x65\x64ited\x18\r \x01(\x08\x12\x13\n\x0bregenerated\x18\x0e \x01(\x08\x42\x07\n\x05_toolB\r\n\x0b_latency_msB\r\n\x0b_sufficient\";\n\x19\x43reateConversationRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\r\n\x05title\x18\x02 \x01(\t\";\n\x0f\x43onversationRef\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\"+\n\x18ListConversationsRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\"M\n\x16ListConversationsReply\x12\x33\n\rconversations\x18\x01 \x03(\x0b\x32\x1c.agentic_rag.v1.Conversation\"T\n\x19RenameConversationRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\"\x19\n\x17\x44\x65leteConversationReply\"z\n\x11\x41\x64\x64MessageRequest\x12\x17\n\x0f\x63onversation_id\x18\x01 \x01(\t\x12\x0c\n\x04role\x18\x02 \x01(\t\x12\x0f\n\x07\x63ontent\x18\x03 \x01(\t\x12\x11\n\x04tool\x18\x04 \x01(\tH\x00\x88\x01\x01\x12\x11\n\tmeta_json\x18\x05 \x01(\tB\x07\n\x05_tool\"=\n\x13ListMessagesRequest\x12\x17\n\x0f\x63onversation_id\x18\x01 \x01(\t\x12\r\n\x05limit\x18\x02 \x01(\x05\"@\n\x17ListToolMessagesRequest\x12\x17\n\x0f\x63onversation_id\x18\x01 \x01(\t\x12\x0c\n\x04tool\x18\x02 \x01(\t\">\n\x11ListMessagesReply\x12)\n\x08messages\x18\x01 \x03(\x0b\x32\x17.agentic_rag.v1.Message\"\"\n\x0fGetStatsRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\"\xfc\x01\n\x05Stats\x12\x15\n\rconversations\x18\x01 \x01(\x05\x12\x0f\n\x07queries\x18\x02 \x01(\x05\x12\x32\n\x07\x62y_tool\x18\x03 \x03(\x0b\x32!.agentic_rag.v1.Stats.ByToolEntry\x12\x19\n\x11queries_rewritten\x18\x04 \x01(\x05\x12\x19\n\x11\x61nswers_evaluated\x18\x05 \x01(\x05\x12\x1a\n\x12\x61nswers_sufficient\x18\x06 \x01(\x05\x12\x16\n\x0e\x61vg_latency_ms\x18\x07 \x01(\x05\x1a-\n\x0b\x42yToolEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x05:\x02\x38\x01\"z\n\x19ImportConversationRequest\x12\x32\n\x0c\x63onversation\x18\x01 \x01(\x0b\x32\x1c.agentic_rag.v1.Conversation\x12)\n\x08messages\x18\x02 \x03(\x0b\x32\x17.agentic_rag.v1.Message\"Q\n\x17ImportConversationReply\x12\x1c\n\x14\x63onversation_created\x18\x01 \x01(\x08\x12\x18\n\x10messages_created\x18\x02 \x01(\x05\"\xe5\x01\n\x14\x43ommitVersionRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\x17\n\x0fuser_message_id\x18\x03 \x01(\t\x12\x0c\n\x04kind\x18\x04 \x01(\t\x12\x14\n\x0cuser_content\x18\x05 \x01(\t\x12\x19\n\x11\x61ssistant_content\x18\x06 \x01(\t\x12\x11\n\x04tool\x18\x07 \x01(\tH\x00\x88\x01\x01\x12\x11\n\tmeta_json\x18\x08 \x01(\t\x12\x1c\n\x14\x61ssistant_message_id\x18\t \x01(\tB\x07\n\x05_tool\"g\n\x11SetVersionRequest\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x17\n\x0f\x63onversation_id\x18\x02 \x01(\t\x12\x17\n\x0fuser_message_id\x18\x03 \x01(\t\x12\x0f\n\x07version\x18\x04 \x01(\x05\"q\n\x0cVersionReply\x12-\n\x0cuser_message\x18\x01 \x01(\x0b\x32\x17.agentic_rag.v1.Message\x12\x32\n\x11\x61ssistant_message\x18\x02 \x01(\x0b\x32\x17.agentic_rag.v1.Message2\xc0\x08\n\x13\x43onversationService\x12]\n\x12\x43reateConversation\x12).agentic_rag.v1.CreateConversationRequest\x1a\x1c.agentic_rag.v1.Conversation\x12P\n\x0fGetConversation\x12\x1f.agentic_rag.v1.ConversationRef\x1a\x1c.agentic_rag.v1.Conversation\x12\x65\n\x11ListConversations\x12(.agentic_rag.v1.ListConversationsRequest\x1a&.agentic_rag.v1.ListConversationsReply\x12]\n\x12RenameConversation\x12).agentic_rag.v1.RenameConversationRequest\x1a\x1c.agentic_rag.v1.Conversation\x12^\n\x12\x44\x65leteConversation\x12\x1f.agentic_rag.v1.ConversationRef\x1a\'.agentic_rag.v1.DeleteConversationReply\x12H\n\nAddMessage\x12!.agentic_rag.v1.AddMessageRequest\x1a\x17.agentic_rag.v1.Message\x12V\n\x0cListMessages\x12#.agentic_rag.v1.ListMessagesRequest\x1a!.agentic_rag.v1.ListMessagesReply\x12^\n\x10ListToolMessages\x12\'.agentic_rag.v1.ListToolMessagesRequest\x1a!.agentic_rag.v1.ListMessagesReply\x12\x42\n\x08GetStats\x12\x1f.agentic_rag.v1.GetStatsRequest\x1a\x15.agentic_rag.v1.Stats\x12h\n\x12ImportConversation\x12).agentic_rag.v1.ImportConversationRequest\x1a\'.agentic_rag.v1.ImportConversationReply\x12S\n\rCommitVersion\x12$.agentic_rag.v1.CommitVersionRequest\x1a\x1c.agentic_rag.v1.VersionReply\x12M\n\nSetVersion\x12!.agentic_rag.v1.SetVersionRequest\x1a\x1c.agentic_rag.v1.VersionReplyb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -36,37 +36,43 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_CONVERSATION']._serialized_start=56
   _globals['_CONVERSATION']._serialized_end=154
   _globals['_MESSAGE']._serialized_start=157
-  _globals['_MESSAGE']._serialized_end=400
-  _globals['_CREATECONVERSATIONREQUEST']._serialized_start=402
-  _globals['_CREATECONVERSATIONREQUEST']._serialized_end=461
-  _globals['_CONVERSATIONREF']._serialized_start=463
-  _globals['_CONVERSATIONREF']._serialized_end=522
-  _globals['_LISTCONVERSATIONSREQUEST']._serialized_start=524
-  _globals['_LISTCONVERSATIONSREQUEST']._serialized_end=567
-  _globals['_LISTCONVERSATIONSREPLY']._serialized_start=569
-  _globals['_LISTCONVERSATIONSREPLY']._serialized_end=646
-  _globals['_RENAMECONVERSATIONREQUEST']._serialized_start=648
-  _globals['_RENAMECONVERSATIONREQUEST']._serialized_end=732
-  _globals['_DELETECONVERSATIONREPLY']._serialized_start=734
-  _globals['_DELETECONVERSATIONREPLY']._serialized_end=759
-  _globals['_ADDMESSAGEREQUEST']._serialized_start=761
-  _globals['_ADDMESSAGEREQUEST']._serialized_end=883
-  _globals['_LISTMESSAGESREQUEST']._serialized_start=885
-  _globals['_LISTMESSAGESREQUEST']._serialized_end=946
-  _globals['_LISTTOOLMESSAGESREQUEST']._serialized_start=948
-  _globals['_LISTTOOLMESSAGESREQUEST']._serialized_end=1012
-  _globals['_LISTMESSAGESREPLY']._serialized_start=1014
-  _globals['_LISTMESSAGESREPLY']._serialized_end=1076
-  _globals['_GETSTATSREQUEST']._serialized_start=1078
-  _globals['_GETSTATSREQUEST']._serialized_end=1112
-  _globals['_STATS']._serialized_start=1115
-  _globals['_STATS']._serialized_end=1367
-  _globals['_STATS_BYTOOLENTRY']._serialized_start=1322
-  _globals['_STATS_BYTOOLENTRY']._serialized_end=1367
-  _globals['_IMPORTCONVERSATIONREQUEST']._serialized_start=1369
-  _globals['_IMPORTCONVERSATIONREQUEST']._serialized_end=1491
-  _globals['_IMPORTCONVERSATIONREPLY']._serialized_start=1493
-  _globals['_IMPORTCONVERSATIONREPLY']._serialized_end=1574
-  _globals['_CONVERSATIONSERVICE']._serialized_start=1577
-  _globals['_CONVERSATIONSERVICE']._serialized_end=2501
+  _globals['_MESSAGE']._serialized_end=484
+  _globals['_CREATECONVERSATIONREQUEST']._serialized_start=486
+  _globals['_CREATECONVERSATIONREQUEST']._serialized_end=545
+  _globals['_CONVERSATIONREF']._serialized_start=547
+  _globals['_CONVERSATIONREF']._serialized_end=606
+  _globals['_LISTCONVERSATIONSREQUEST']._serialized_start=608
+  _globals['_LISTCONVERSATIONSREQUEST']._serialized_end=651
+  _globals['_LISTCONVERSATIONSREPLY']._serialized_start=653
+  _globals['_LISTCONVERSATIONSREPLY']._serialized_end=730
+  _globals['_RENAMECONVERSATIONREQUEST']._serialized_start=732
+  _globals['_RENAMECONVERSATIONREQUEST']._serialized_end=816
+  _globals['_DELETECONVERSATIONREPLY']._serialized_start=818
+  _globals['_DELETECONVERSATIONREPLY']._serialized_end=843
+  _globals['_ADDMESSAGEREQUEST']._serialized_start=845
+  _globals['_ADDMESSAGEREQUEST']._serialized_end=967
+  _globals['_LISTMESSAGESREQUEST']._serialized_start=969
+  _globals['_LISTMESSAGESREQUEST']._serialized_end=1030
+  _globals['_LISTTOOLMESSAGESREQUEST']._serialized_start=1032
+  _globals['_LISTTOOLMESSAGESREQUEST']._serialized_end=1096
+  _globals['_LISTMESSAGESREPLY']._serialized_start=1098
+  _globals['_LISTMESSAGESREPLY']._serialized_end=1160
+  _globals['_GETSTATSREQUEST']._serialized_start=1162
+  _globals['_GETSTATSREQUEST']._serialized_end=1196
+  _globals['_STATS']._serialized_start=1199
+  _globals['_STATS']._serialized_end=1451
+  _globals['_STATS_BYTOOLENTRY']._serialized_start=1406
+  _globals['_STATS_BYTOOLENTRY']._serialized_end=1451
+  _globals['_IMPORTCONVERSATIONREQUEST']._serialized_start=1453
+  _globals['_IMPORTCONVERSATIONREQUEST']._serialized_end=1575
+  _globals['_IMPORTCONVERSATIONREPLY']._serialized_start=1577
+  _globals['_IMPORTCONVERSATIONREPLY']._serialized_end=1658
+  _globals['_COMMITVERSIONREQUEST']._serialized_start=1661
+  _globals['_COMMITVERSIONREQUEST']._serialized_end=1890
+  _globals['_SETVERSIONREQUEST']._serialized_start=1892
+  _globals['_SETVERSIONREQUEST']._serialized_end=1995
+  _globals['_VERSIONREPLY']._serialized_start=1997
+  _globals['_VERSIONREPLY']._serialized_end=2110
+  _globals['_CONVERSATIONSERVICE']._serialized_start=2113
+  _globals['_CONVERSATIONSERVICE']._serialized_end=3201
 # @@protoc_insertion_point(module_scope)

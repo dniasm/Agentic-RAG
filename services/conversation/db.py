@@ -10,6 +10,29 @@ from datetime import datetime, timezone
 
 from services.common.db import ServiceDB
 
+# Every version of an exchange (a user message and the reply right after it). The messages rows hold the ACTIVE
+# version's text, so every read, the stats and the history keep working; version 1 ('original') is recorded from
+# them when the exchange is first edited or regenerated. CREATE IF NOT EXISTS: an existing database gets the table
+# when the service next opens it, on SQLite and Postgres alike.
+VERSIONS_SQL = """
+CREATE TABLE IF NOT EXISTS message_versions (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    user_message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    version_no INTEGER NOT NULL,
+    kind TEXT NOT NULL,                 -- original | edit | regenerate
+    user_content TEXT NOT NULL,
+    assistant_message_id TEXT,          -- NULL when the exchange had no reply in this version
+    assistant_content TEXT,
+    assistant_tool TEXT,
+    assistant_meta TEXT,
+    active INTEGER NOT NULL DEFAULT 0,  -- 1 on exactly one version of an exchange
+    created_at TEXT NOT NULL,
+    UNIQUE (user_message_id, version_no)
+);
+CREATE INDEX IF NOT EXISTS idx_versions_conv ON message_versions(conversation_id, user_message_id);
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
@@ -33,7 +56,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
-"""
+""" + VERSIONS_SQL
 
 PG_SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -59,13 +82,14 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
-"""
+""" + VERSIONS_SQL
 
 # Both dialects return these only (Postgres' `seq` stays inside).
 CONV_COLS = "id, user_id, title, created_at, updated_at"
 MSG_COLS = "id, conversation_id, role, content, tool, meta, created_at, latency_ms, rewritten, sufficient"
 
 TITLE_MAX = 60
+VERSION_KINDS = ("edit", "regenerate")
 
 
 class NotFound(Exception):
@@ -161,6 +185,34 @@ def add_message(db: ServiceDB, conv_id: str, role: str, content: str, tool: str 
         return dict(c.execute(f"SELECT {MSG_COLS} FROM messages WHERE id = ?", (msg["id"],)).fetchone())
 
 
+def _with_versions(c, conv_id: str, rows: list[dict]) -> list[dict]:
+    """The rows plus version_count, active_version, edited, regenerated (1, 1, False, False for a message that was
+    never edited or regenerated). Both messages of an exchange get the same two numbers."""
+    by_user: dict[str, dict] = {}
+    by_reply: dict[str, str] = {}
+    for v in c.execute("SELECT user_message_id, assistant_message_id, version_no, kind, user_content, active "
+                       "FROM message_versions WHERE conversation_id = ? ORDER BY version_no", (conv_id,)):
+        info = by_user.setdefault(v["user_message_id"], {"count": 0, "active": None, "first_text": v["user_content"]})
+        info["count"] += 1
+        if v["active"]:
+            info["active"] = dict(v)
+        if v["assistant_message_id"]:
+            by_reply[v["assistant_message_id"]] = v["user_message_id"]
+    out = []
+    for r in rows:
+        info = by_user.get(r["id"]) or by_user.get(by_reply.get(r["id"], ""))
+        r = dict(r)
+        if info is None or info["active"] is None:
+            r.update(version_count=1, active_version=1, edited=False, regenerated=False)
+        else:
+            a = info["active"]
+            r.update(version_count=info["count"], active_version=a["version_no"],
+                     edited=r["role"] == "user" and (a["kind"] == "edit" or a["user_content"] != info["first_text"]),
+                     regenerated=r["role"] == "assistant" and a["kind"] == "regenerate")
+        out.append(r)
+    return out
+
+
 def list_messages(db: ServiceDB, conv_id: str, limit: int = 0) -> list[dict]:
     with db.tx() as c:
         if limit > 0:
@@ -170,7 +222,7 @@ def list_messages(db: ServiceDB, conv_id: str, limit: int = 0) -> list[dict]:
         else:
             cur = c.execute(f"SELECT {MSG_COLS} FROM messages WHERE conversation_id = ? ORDER BY created_at, {db.rowid}",
                             (conv_id,))
-        return [dict(r) for r in cur]
+        return _with_versions(c, conv_id, [dict(r) for r in cur])
 
 
 def list_tool_messages(db: ServiceDB, conv_id: str, tool: str) -> list[dict]:
@@ -211,3 +263,109 @@ def import_conversation(db: ServiceDB, conv: dict, messages: list[dict]) -> tupl
                 "latency_ms, rewritten, sufficient) VALUES (:id, :conversation_id, :role, :content, :tool, :meta, "
                 ":created_at, :latency_ms, :rewritten, :sufficient) ON CONFLICT DO NOTHING", m).rowcount
     return bool(created), n
+
+
+# ---------------------------------------------------------------- versions of an exchange
+def _message(c, msg_id: str) -> dict | None:
+    return _row(c.execute(f"SELECT {MSG_COLS} FROM messages WHERE id = ?", (msg_id,)))
+
+
+def _exchange(c, db: ServiceDB, user_id: str, conv_id: str, uid: str) -> tuple[dict, dict | None]:
+    """(the user message, the assistant message right after it or None). NotFound when the conversation isn't the
+    user's or has no such message; ValueError when the message isn't a user message."""
+    if c.execute("SELECT 1 FROM conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)).fetchone() is None:
+        raise NotFound(conv_id)
+    order = [(r["id"], r["role"]) for r in c.execute(
+        f"SELECT id, role FROM messages WHERE conversation_id = ? ORDER BY created_at, {db.rowid}", (conv_id,))]
+    at = next((i for i, (mid, _) in enumerate(order) if mid == uid), None)
+    if at is None:
+        raise NotFound(uid)
+    if order[at][1] != "user":
+        raise ValueError("not a user message")
+    reply = order[at + 1][0] if at + 1 < len(order) and order[at + 1][1] == "assistant" else None
+    return _message(c, uid), (_message(c, reply) if reply else None)
+
+
+def _insert_version(c, u: dict, no: int, kind: str, user_content: str, reply_id: str | None, reply: dict | None,
+                    active: int, now: str) -> None:
+    c.execute(
+        "INSERT INTO message_versions (id, conversation_id, user_message_id, version_no, kind, user_content, "
+        "assistant_message_id, assistant_content, assistant_tool, assistant_meta, active, created_at) VALUES "
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (uuid.uuid4().hex, u["conversation_id"], u["id"], no, kind, user_content, reply_id,
+         reply["content"] if reply else None, reply["tool"] if reply else None, reply["meta"] if reply else None,
+         active, now))
+
+
+def _put_reply(c, reply: dict | None, reply_id: str, u: dict, content: str, tool: str | None, meta_json: str) -> None:
+    """Make the exchange's reply row hold this content: update it, or (re)create it right after the user message."""
+    stats = stats_from_meta(json.loads(meta_json or "{}"))
+    if reply is not None:
+        c.execute("UPDATE messages SET content = ?, tool = ?, meta = ?, latency_ms = ?, rewritten = ?, sufficient = ? "
+                  "WHERE id = ?", (content, tool, meta_json, stats["latency_ms"], stats["rewritten"],
+                                   stats["sufficient"], reply["id"]))
+    else:   # same timestamp as the question: it sorts after it (later insert) and before everything that came later
+        c.execute(
+            "INSERT INTO messages (id, conversation_id, role, content, tool, meta, created_at, latency_ms, rewritten, "
+            "sufficient) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+            (reply_id, u["conversation_id"], content, tool, meta_json, u["created_at"], stats["latency_ms"],
+             stats["rewritten"], stats["sufficient"]))
+
+
+def _exchange_now(c, db: ServiceDB, user_id: str, conv_id: str, uid: str) -> tuple[dict, dict | None]:
+    """The exchange as it is now, both messages with their version info (the reply None when there is none)."""
+    u, reply = _exchange(c, db, user_id, conv_id, uid)
+    rows = _with_versions(c, conv_id, [u] + ([reply] if reply else []))
+    return rows[0], (rows[1] if reply else None)
+
+
+def commit_version(db: ServiceDB, user_id: str, conv_id: str, uid: str, kind: str, user_content: str,
+                   assistant_content: str, tool: str | None, meta_json: str, assistant_id: str = "") -> tuple[dict, dict]:
+    """Save a new version of the exchange of user message `uid` and make it the active one: the two message rows now
+    hold it. The exchange as it was is kept as version 1 the first time. Returns (user message, assistant message)."""
+    if kind not in VERSION_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(VERSION_KINDS)}")
+    if kind == "edit" and not user_content.strip():
+        raise ValueError("an edited message can't be empty")
+    meta = json.loads(meta_json or "{}")
+    if not isinstance(meta, dict):
+        raise ValueError("meta must be a JSON object")
+    meta_json = json.dumps(meta)
+    now = _now()
+    with db.tx() as c:
+        u, reply = _exchange(c, db, user_id, conv_id, uid)
+        reply_id = reply["id"] if reply else (assistant_id or uuid.uuid4().hex)
+        if c.execute("SELECT 1 FROM message_versions WHERE user_message_id = ?", (uid,)).fetchone() is None:
+            _insert_version(c, u, 1, "original", u["content"], reply["id"] if reply else None, reply, 1, now)
+        no = c.execute("SELECT MAX(version_no) FROM message_versions WHERE user_message_id = ?", (uid,)).fetchone()[0] + 1
+        text = user_content if kind == "edit" else u["content"]
+        c.execute("UPDATE message_versions SET active = 0 WHERE user_message_id = ?", (uid,))
+        _insert_version(c, u, no, kind, text, reply_id,
+                        {"content": assistant_content, "tool": tool, "meta": meta_json}, 1, now)
+        c.execute("UPDATE messages SET content = ? WHERE id = ?", (text, uid))
+        _put_reply(c, reply, reply_id, u, assistant_content, tool, meta_json)
+        c.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
+        return _exchange_now(c, db, user_id, conv_id, uid)
+
+
+def set_version(db: ServiceDB, user_id: str, conv_id: str, uid: str, version: int) -> tuple[dict, dict | None]:
+    """Make version `version` (1-based) of the exchange the active one by copying it into the two message rows.
+    Returns (user message, assistant message, None when that version had no reply)."""
+    with db.tx() as c:
+        u, reply = _exchange(c, db, user_id, conv_id, uid)
+        v = _row(c.execute("SELECT * FROM message_versions WHERE user_message_id = ? AND version_no = ?", (uid, version)))
+        if v is None:
+            never_edited = c.execute("SELECT 1 FROM message_versions WHERE user_message_id = ?", (uid,)).fetchone() is None
+            if version == 1 and never_edited:
+                return _exchange_now(c, db, user_id, conv_id, uid)   # version 1 is what is there
+            raise ValueError(f"no version {version}")
+        c.execute("UPDATE message_versions SET active = CASE WHEN version_no = ? THEN 1 ELSE 0 END "
+                  "WHERE user_message_id = ?", (version, uid))
+        c.execute("UPDATE messages SET content = ? WHERE id = ?", (v["user_content"], uid))
+        if v["assistant_content"] is None:   # that version had no reply (its turn failed): the reply row goes
+            if reply is not None:
+                c.execute("DELETE FROM messages WHERE id = ?", (reply["id"],))
+        else:
+            _put_reply(c, reply, v["assistant_message_id"], u, v["assistant_content"], v["assistant_tool"],
+                       v["assistant_meta"] or "{}")
+        return _exchange_now(c, db, user_id, conv_id, uid)

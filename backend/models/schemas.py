@@ -75,3 +75,8 @@ class MessageOut(BaseModel):
     tool: str | None = None
     meta: dict[str, Any] = {}
     created_at: str
+    # Edit / regenerate: an exchange (a user message and its reply) with several versions to flip between.
+    version_count: int = 1
+    active_version: int = 1
+    edited: bool = False        # user message: its text was edited
+    regenerated: bool = False   # assistant message: this reply is a regeneration

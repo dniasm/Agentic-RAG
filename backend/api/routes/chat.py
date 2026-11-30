@@ -7,6 +7,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from backend import chat_limits, usage_limits
 from backend.api.dependencies import get_current_user
@@ -19,6 +20,7 @@ from backend.memory.store import (
     delete_conversation_memories,
 )
 from backend.library import activity, agent, catalog
+from backend.models import conversations as convs
 from backend.models import database as db
 from backend.models.schemas import (
     ChatRequest,
@@ -114,13 +116,21 @@ def _prepare(
         conv = db.create_conversation(user["id"], req.message)
 
     recent = db.list_messages(conv["id"], limit=settings.history_turns)
+    history, memories, doc_names, context = _context_for(user, conv["id"], req.message, recent)
+    db.add_message(conv["id"], "user", req.message)
+    return conv, history, memories, doc_names, context
+
+
+def _context_for(user: dict, conv_id: str, message: str, recent: list[dict]) -> tuple[list[dict], list[dict], list[str], dict]:
+    """What the agent gets with `message`: the history (`recent`: the messages before it), the user's memories (facts
+    and relevant past conversations), their document titles and the routing context."""
     history = [{"role": m["role"], "content": m["content"]} for m in recent]
     last_answer = next((m for m in reversed(recent) if m["role"] == "assistant"), None)
     context = {
-        "conversation_id": conv["id"],
+        "conversation_id": conv_id,
         # the document agent waits for an answer to its question: the router is skipped
         "agent_pending": bool(last_answer) and last_answer.get("tool") == "manage_documents"
-                         and agent.has_open_question(conv["id"]),
+                         and agent.has_open_question(conv_id),
         # "rename that one": the documents the previous answer was based on
         "cited_doc_ids": [src["doc_id"] for src in (last_answer or {}).get("meta", {}).get("sources", [])
                           if src.get("doc_id")],
@@ -132,7 +142,7 @@ def _prepare(
     }
 
     # Exact facts and preferences from SQLite.
-    _wait_for_memory(user["id"], conv["id"])
+    _wait_for_memory(user["id"], conv_id)
     memories = db.list_memories(user["id"])
 
     # Relevant past conversations from semantic memory.
@@ -141,7 +151,7 @@ def _prepare(
         # answer), so only the closest few are used, shortened.
         semantic_memories = search_memories(
             user["id"],
-            req.message,
+            message,
             limit=EPISODE_LIMIT,
         )
 
@@ -169,10 +179,7 @@ def _prepare(
         log.exception("Semantic memory retrieval failed")
 
     doc_names = catalog.indexed_titles(user["id"])
-
-    db.add_message(conv["id"], "user", req.message)
-
-    return conv, history, memories, doc_names, context
+    return history, memories, doc_names, context
 
 
 def _persist(
@@ -185,7 +192,10 @@ def _persist(
     tracker: UsageTracker,
     memory_count: int,
     turn_id: str | None = None,
+    exchange: dict | None = None,
 ) -> dict:
+    """Save the answer and queue the memory work. `exchange` (an edit or regenerate run): {user_message_id,
+    assistant_message_id, kind} - the answer becomes a new version of that exchange instead of a new message."""
     latency_ms = int((time.perf_counter() - started) * 1000)
 
     meta = {
@@ -202,13 +212,22 @@ def _persist(
     if turn_id:   # lets a tab whose socket dropped find this answer among the saved messages
         meta["turn_id"] = turn_id
 
-    msg = db.add_message(
-        conv["id"],
-        "assistant",
-        state.get("answer", ""),
-        tool=state.get("tool"),
-        meta=meta,
-    )
+    replaces = None
+    if exchange:
+        user_msg, msg = convs.commit_version(
+            user_id, conv["id"], exchange["user_message_id"], exchange["kind"],
+            user_message if exchange["kind"] == "edit" else "", state.get("answer", ""), state.get("tool"), meta,
+            exchange["assistant_message_id"])
+        replaces = {"user_message_id": user_msg["id"], "assistant_message_id": msg["id"],
+                    "version": msg["active_version"]}
+    else:
+        msg = db.add_message(
+            conv["id"],
+            "assistant",
+            state.get("answer", ""),
+            tool=state.get("tool"),
+            meta=meta,
+        )
 
     usage_context = dict(
         conversation_id=conv["id"],
@@ -226,24 +245,31 @@ def _persist(
     )
     with _queued_lock:
         _queued_memory.setdefault(user_id, []).append(conv["id"])
+    # A regenerated reply has the same question as before: its facts were queued then, only the new episode is saved.
+    # (An edit or regenerate leaves the old version's episode in memory: it stays a past conversation.)
+    extract = not (exchange and exchange["kind"] == "regenerate")
     _memory_worker.submit(in_context(_remember), user_id, conv["id"], user_message, history, dict(state), tracker,
-                          usage_context)
+                          usage_context, extract)
 
-    return {
+    out = {
         "conversation_id": conv["id"],
         "message_id": msg["id"],
         "answer": state.get("answer", ""),
         "tool": state.get("tool", "direct"),
         **meta,
     }
+    if replaces:
+        out["replaces"] = replaces
+        out["user_content"] = user_msg["content"]   # the user message as it reads in this version
+    return out
 
 
 def _remember(user_id: str, conv_id: str, user_message: str, history: list[dict], state: dict,
-              tracker: UsageTracker, usage_context: dict) -> None:
+              tracker: UsageTracker, usage_context: dict, extract: bool = True) -> None:
     """Background: queue the message for batched fact extraction, save the exchange as an episode, then log
     the request's tokens. Failures are logged; the answer has already been saved and sent."""
     try:
-        _remember_exchange(user_id, conv_id, user_message, history, state, tracker, usage_context)
+        _remember_exchange(user_id, conv_id, user_message, history, state, tracker, usage_context, extract)
     finally:
         with _queued_lock:
             queued = _queued_memory.get(user_id, [])
@@ -254,10 +280,11 @@ def _remember(user_id: str, conv_id: str, user_message: str, history: list[dict]
 
 
 def _remember_exchange(user_id: str, conv_id: str, user_message: str, history: list[dict], state: dict,
-                       tracker: UsageTracker, usage_context: dict) -> None:
+                       tracker: UsageTracker, usage_context: dict, extract: bool = True) -> None:
     try:
         # Facts are extracted in batches (see _memory_batcher); this only queues the message.
-        _memory_batcher.add(user_id, conv_id, user_message, history)
+        if extract:
+            _memory_batcher.add(user_id, conv_id, user_message, history)
     except Exception:
         log.exception("Queueing the message for memory extraction failed")
 
@@ -442,6 +469,7 @@ def chat(req: ChatRequest, user: dict = Depends(get_current_user)):
 
 
 TURN_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+MAX_MESSAGE_CHARS = 4000   # as ChatRequest.message
 
 
 @router.post("/chat/stream", status_code=202)
@@ -466,9 +494,19 @@ def chat_stream(req: ChatRequest, user: dict = Depends(get_current_user)):
         lock.release()
         chat_limits.allowance.refund(user["id"], token)
         raise
+    _launch(user, conv, req.message, history, memories, doc_names, context, turn_id, lock)
+    return {"conversation_id": conv["id"], "title": conv["title"], "turn_id": turn_id}
+
+
+def _launch(user: dict, conv: dict, message: str, history: list[dict], memories: list[dict], doc_names: list[str],
+            context: dict, turn_id: str, lock: threading.Lock, exchange: dict | None = None) -> None:
+    """Run the agent on `message` in its own thread, pushing its events and saving the answer; the thread releases
+    `lock` when done. `exchange` (an edit or regenerate): see _persist; its events carry "replaces"."""
     started = time.perf_counter()
     tracker = UsageTracker()
     tag = {"conversation_id": conv["id"], "turn_id": turn_id}
+    replaces = ({"user_message_id": exchange["user_message_id"], "assistant_message_id": exchange["assistant_message_id"],
+                 "version": exchange["version"]} if exchange else None)
 
     def push(type_: str, data: dict) -> None:
         hub.publish(user["id"], "chat", type_, {**data, **tag})
@@ -478,9 +516,9 @@ def chat_stream(req: ChatRequest, user: dict = Depends(get_current_user)):
     def produce():
         final = None
         try:
-            push("meta", {"title": conv["title"]})
+            push("meta", {"title": conv["title"], **({"replaces": replaces} if replaces else {})})
             for kind, payload in stream_agent(
-                req.message,
+                message,
                 user,
                 history,
                 memories,
@@ -519,11 +557,12 @@ def chat_stream(req: ChatRequest, user: dict = Depends(get_current_user)):
                 final,
                 started,
                 user["id"],
-                req.message,
+                message,
                 history,
                 tracker,
                 len(memories),
                 turn_id,
+                **({"exchange": exchange} if exchange else {}),
             ))
         except Exception as e:
             log.exception("Saving the answer failed")
@@ -532,7 +571,105 @@ def chat_stream(req: ChatRequest, user: dict = Depends(get_current_user)):
             lock.release()
 
     threading.Thread(target=in_context(produce), name=f"chat-{conv['id'][:8]}", daemon=True).start()
-    return {"conversation_id": conv["id"], "title": conv["title"], "turn_id": turn_id}
+
+
+# ----------------------------------------------------------------
+# Edit a message / regenerate a reply / flip between versions
+
+class EditBody(BaseModel):
+    message: str
+    turn_id: str | None = None
+
+
+class RegenerateBody(BaseModel):
+    turn_id: str | None = None
+
+
+class VersionBody(BaseModel):
+    version: int
+
+
+class ExchangeOut(BaseModel):
+    user_message: MessageOut
+    assistant_message: MessageOut | None = None
+
+
+def _start_exchange(conv_id: str, uid: str, user: dict, turn_id: str | None, new_text: str | None) -> dict:
+    """Edit (new_text) or regenerate (None) the exchange of user message `uid`: only that exchange gets a new version,
+    everything after it stays. The agent sees the conversation before the exchange and nothing later. 202 shape."""
+    edit = new_text is not None
+    if edit and not new_text.strip():
+        raise HTTPException(status_code=400, detail="The message can't be empty.")
+    if edit and len(new_text) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=400, detail=f"The message is over {MAX_MESSAGE_CHARS} characters.")
+    turn_id = turn_id or uuid.uuid4().hex
+    if not TURN_ID.fullmatch(turn_id):
+        raise HTTPException(status_code=422, detail="turn_id must be 8-64 letters, digits, - or _.")
+    conv = db.get_conversation(user["id"], conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    token = _allow(user["id"])
+    lock = _conversation_lock(conv_id)
+    try:
+        _take(lock)
+    except BaseException:
+        chat_limits.allowance.refund(user["id"], token)
+        raise
+    try:
+        msgs = db.list_messages(conv_id)
+        at = next((i for i, m in enumerate(msgs) if m["id"] == uid), None)
+        if at is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        target = msgs[at]
+        if target["role"] != "user":
+            raise HTTPException(status_code=400, detail="Only a message you sent can be edited or regenerated.")
+        reply = msgs[at + 1] if at + 1 < len(msgs) and msgs[at + 1]["role"] == "assistant" else None
+        message = new_text if edit else target["content"]
+        before = msgs[:at]
+        if settings.history_turns > 0:
+            before = before[-settings.history_turns:]
+        history, memories, doc_names, context = _context_for(user, conv_id, message, before)
+    except BaseException:
+        lock.release()
+        chat_limits.allowance.refund(user["id"], token)
+        raise
+    exchange = {"user_message_id": uid, "assistant_message_id": reply["id"] if reply else uuid.uuid4().hex,
+                "kind": "edit" if edit else "regenerate", "version": target["version_count"] + 1}
+    _launch(user, conv, message, history, memories, doc_names, context, turn_id, lock, exchange)
+    return {"conversation_id": conv_id, "turn_id": turn_id, "user_message_id": uid,
+            "assistant_message_id": exchange["assistant_message_id"]}
+
+
+@router.post("/conversations/{conv_id}/messages/{uid}/edit", status_code=202)
+def edit_message(conv_id: str, uid: str, body: EditBody, user: dict = Depends(get_current_user)):
+    """Replace the text of one of your messages and get a new reply to it: 202 like /chat/stream (events on the
+    socket, carrying "replaces"). The old text and reply stay as the previous version."""
+    return _start_exchange(conv_id, uid, user, body.turn_id, body.message)
+
+
+@router.post("/conversations/{conv_id}/messages/{uid}/regenerate", status_code=202)
+def regenerate_message(conv_id: str, uid: str, body: RegenerateBody = RegenerateBody(),
+                       user: dict = Depends(get_current_user)):
+    """Answer one of your messages again (`uid` is the user message): a new version of its reply."""
+    return _start_exchange(conv_id, uid, user, body.turn_id, None)
+
+
+@router.put("/conversations/{conv_id}/messages/{uid}/version", response_model=ExchangeOut)
+def set_message_version(conv_id: str, uid: str, body: VersionBody, user: dict = Depends(get_current_user)):
+    """Show another version (1-based) of an exchange; waits like a message does while an answer is being generated."""
+    if not db.get_conversation(user["id"], conv_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    lock = _conversation_lock(conv_id)
+    _take(lock)
+    try:
+        user_msg, reply = convs.set_version(user["id"], conv_id, uid, body.version)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Message not found") from None
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    finally:
+        lock.release()
+    return {"user_message": user_msg, "assistant_message": reply}
 
 
 # ----------------------------------------------------------------

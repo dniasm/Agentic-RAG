@@ -8,7 +8,10 @@ Every pushed message is an envelope `{seq, channel, type, request_id, data, ts}`
 
   channel "system"   hello {user, seq}, resync {}, heartbeat {}, pong {}
   channel "chat"     meta, status, step, draft, final, error: all carry conversation_id and turn_id (the id the
-                     browser put on POST /api/chat/stream), so a tab picks out its own answer
+                     browser put on POST /api/chat/stream), so a tab picks out its own answer. The run of an edit or
+                     regenerate (POST /api/conversations/{id}/messages/{uid}/edit | regenerate) is the same events, and its
+                     meta and final also carry replaces {user_message_id, assistant_message_id, version}: the exchange to
+                     update in place (final adds user_content, the user message's text in that version)
   channel "queue"    task (one queued task changed state), changed (a batch was added or cancelled: read the queue again)
   channel "library"  document (a file's indexing moved to a new stage)
 
