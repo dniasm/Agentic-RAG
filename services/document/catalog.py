@@ -93,7 +93,7 @@ def conversation_documents(owner: str, conversation_id: str) -> list[dict]:
     """The owner's documents uploaded in this chat, the most recent upload first."""
     return [_doc(r) for r in _read(
         "SELECT d.* FROM document_uploads u JOIN documents d ON d.id = u.doc_id "
-        "WHERE u.conversation_id = ? AND d.owner = ? ORDER BY u.uploaded_at DESC, u.rowid DESC",
+        "WHERE u.conversation_id = ? AND d.owner = ? ORDER BY u.uploaded_at DESC, u." + db.shared().rowid + " DESC",
         (conversation_id, owner))]
 
 
@@ -165,8 +165,8 @@ def used_file_names(exclude_doc: str | None = None) -> set[str]:
 # ---------------------------------------------------------------- edits and undo
 def record_edit(doc_id: str, operation: str, detail: str, backup: str, document_fields: dict | None = None) -> int:
     with db.shared().tx() as c:
-        edit_id = c.execute("INSERT INTO edits (doc_id, operation, detail, backup, at) VALUES (?, ?, ?, ?, ?)",
-                            (doc_id, operation, detail, backup, now())).lastrowid
+        edit_id = c.execute("INSERT INTO edits (doc_id, operation, detail, backup, at) VALUES (?, ?, ?, ?, ?) "
+                            "RETURNING id", (doc_id, operation, detail, backup, now())).fetchone()[0]
         if document_fields:
             _update_document(c, doc_id, document_fields)
     return edit_id
@@ -194,9 +194,12 @@ def move_edit_to_undone(edit: dict, redo: str, ext: str, document_fields: dict |
     """An undone edit leaves the edit history but is kept, with the edited file (`redo`), until a new edit."""
     with db.shared().tx() as c:
         c.execute("DELETE FROM edits WHERE id = ?", (edit["id"],))
-        c.execute("INSERT OR REPLACE INTO undone_edits (id, doc_id, operation, detail, backup, redo, ext, at, "
+        c.execute("INSERT INTO undone_edits (id, doc_id, operation, detail, backup, redo, ext, at, "
                   "undone_at, undo_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                  "(SELECT COALESCE(MAX(undo_order), 0) + 1 FROM undone_edits))",
+                  "(SELECT COALESCE(MAX(undo_order), 0) + 1 FROM undone_edits)) "
+                  "ON CONFLICT (id) DO UPDATE SET doc_id = excluded.doc_id, operation = excluded.operation, "
+                  "detail = excluded.detail, backup = excluded.backup, redo = excluded.redo, ext = excluded.ext, "
+                  "at = excluded.at, undone_at = excluded.undone_at, undo_order = excluded.undo_order",
                   (edit["id"], edit["doc_id"], edit["operation"], edit["detail"], edit["backup"], redo, ext,
                    edit["at"], now()))
         if document_fields:
@@ -282,16 +285,17 @@ def active_or_recent_batches(hours: float = 1.0, owner: str | None = None) -> li
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
     with db.shared().tx() as c:
         ids = [r["id"] for r in c.execute(
-            "SELECT id FROM batches b WHERE (? IS NULL OR owner = ?) AND (created_at >= ? OR EXISTS (SELECT 1 "
+            "SELECT id FROM batches b WHERE (CAST(? AS TEXT) IS NULL OR owner = ?) AND (created_at >= ? OR EXISTS (SELECT 1 "
             "FROM batch_tasks t WHERE t.batch_id = b.id AND t.status IN ('queued', 'running'))) "
-            "ORDER BY created_at DESC, rowid DESC", (owner, owner, since)).fetchall()]
+            f"ORDER BY created_at DESC, {db.shared().rowid} DESC", (owner, owner, since)).fetchall()]
         return [_batch(c, i) for i in ids]
 
 
 def list_batches(limit: int = 10, owner: str | None = None) -> list[dict]:
     with db.shared().tx() as c:
-        ids = [r["id"] for r in c.execute("SELECT id FROM batches WHERE (? IS NULL OR owner = ?) "
-                                          "ORDER BY created_at DESC, rowid DESC LIMIT ?", (owner, owner, limit)).fetchall()]
+        ids = [r["id"] for r in c.execute("SELECT id FROM batches WHERE (CAST(? AS TEXT) IS NULL OR owner = ?) "
+                                          f"ORDER BY created_at DESC, {db.shared().rowid} DESC LIMIT ?",
+                                          (owner, owner, limit)).fetchall()]
         return [_batch(c, i) for i in ids]
 
 
@@ -306,19 +310,20 @@ def pending_tasks_for(session_id: str) -> int:
                  "WHERE b.session_id = ? AND t.status IN ('queued', 'running')", (session_id,))[0][0]
 
 
-_NEXT_QUEUED = ("SELECT t.* FROM batch_tasks t JOIN batches b ON b.id = t.batch_id "
-                "WHERE t.status = 'queued' ORDER BY b.created_at, b.rowid, t.position LIMIT 1")
+def _next_queued_sql() -> str:
+    return ("SELECT t.* FROM batch_tasks t JOIN batches b ON b.id = t.batch_id "
+            f"WHERE t.status = 'queued' ORDER BY b.created_at, b.{db.shared().rowid}, t.position LIMIT 1")
 
 
 def next_queued_task() -> dict | None:
-    rows = _read(_NEXT_QUEUED)
+    rows = _read(_next_queued_sql())
     return _task(rows[0]) if rows else None
 
 
 def claim_next_task() -> dict | None:
     """The next queued task, marked running with its start time, in one transaction (no two workers get the same)."""
     with db.shared().tx() as c:
-        row = c.execute(_NEXT_QUEUED).fetchone()
+        row = c.execute(_next_queued_sql()).fetchone()
         if row is None:
             return None
         c.execute("UPDATE batch_tasks SET status = 'running', started_at = ? WHERE id = ?", (now(), row["id"]))
@@ -356,7 +361,7 @@ def cancel_batch(batch_id: str) -> tuple[int, str | None]:
 
 def count_queued_tasks(owner: str | None = None) -> int:
     return _read("SELECT COUNT(*) FROM batch_tasks t JOIN batches b ON b.id = t.batch_id "
-                 "WHERE t.status = 'queued' AND (? IS NULL OR b.owner = ?)", (owner, owner))[0][0]
+                 "WHERE t.status = 'queued' AND (CAST(? AS TEXT) IS NULL OR b.owner = ?)", (owner, owner))[0][0]
 
 
 def tasks_with_status(status: str) -> list[dict]:
@@ -376,17 +381,22 @@ def give_legacy_chats_and_batches_to(user_id: str) -> None:
 
 # ---------------------------------------------------------------- migration
 def import_rows(tables: dict[str, list[dict]]) -> dict[str, int]:
-    """Copy rows from the orchestrator's app.db under their own ids; rows already here are kept (INSERT OR IGNORE).
+    """Copy rows from the orchestrator's app.db under their own ids; rows already here are kept (ON CONFLICT DO NOTHING).
     Returns how many were created per table."""
     made = {}
-    with db.shared().tx() as c:
+    shared = db.shared()
+    with shared.tx() as c:
         for table, rows in tables.items():
             made[table] = 0
             for row in rows:
                 cols = ", ".join(row)
                 marks = ", ".join("?" for _ in row)
-                made[table] += c.execute(f"INSERT OR IGNORE INTO {table} ({cols}) VALUES ({marks})",
+                made[table] += c.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks}) ON CONFLICT DO NOTHING",
                                          tuple(row.values())).rowcount
+        if shared.postgres:   # rows came with their own ids: move the id counters past them
+            for table in ("renames", "edits", "batch_tasks"):
+                c.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                          f"(SELECT COALESCE(MAX(id), 0) + 1 FROM {table}), false)")
     return made
 
 

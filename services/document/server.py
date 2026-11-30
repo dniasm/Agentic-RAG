@@ -247,7 +247,7 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
                 for table, column, rows in (("page_text", "text", request.page_texts),
                                             ("query_embeddings", "vector", request.query_embeddings)):
                     for r in rows:
-                        made += c.execute(f"INSERT OR IGNORE INTO {table} (key, {column}) VALUES (?, ?)",
+                        made += c.execute(f"INSERT INTO {table} (key, {column}) VALUES (?, ?) ON CONFLICT DO NOTHING",
                                           (r.key, r.value)).rowcount
             return made
         return pb.DocumentImportReply(created=await self._run(context, copy))

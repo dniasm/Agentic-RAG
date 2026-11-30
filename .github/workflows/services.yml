@@ -32,7 +32,7 @@ jobs:
       name: ${{ matrix.name }}
       tests: ${{ matrix.tests }}
 
-  # The same user / conversation / memory tests again, on Postgres (they pick TEST_DATABASE_URL up and use a throw-away
+  # The same user / conversation / memory / document tests again, on Postgres (they pick TEST_DATABASE_URL up and use a throw-away
   # schema each). No `tests:` key: the files are already counted once above (scripts/ci_test_coverage.py).
   postgres:
     name: Services on Postgres
@@ -53,6 +53,7 @@ jobs:
           --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/test
+      DOCUMENT_DATABASE_URL: postgresql://postgres:test@localhost:5432/test   # the in-process Document service
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -68,6 +69,7 @@ jobs:
           backend/tests/services/test_services_db.py
           backend/tests/services/test_user_service.py backend/tests/services/test_user_chat_limits.py
           backend/tests/services/test_conversation_service.py backend/tests/services/test_memory_service.py
+          backend/tests/services/test_document_service.py backend/tests/services/test_document_catalog.py
 
   generated-code:
     name: Generated protobuf code is current

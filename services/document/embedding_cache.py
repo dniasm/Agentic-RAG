@@ -37,5 +37,6 @@ def embed_query(text: str) -> list[float]:
     # (no waiting here: when every key is limited, the error goes to the caller as before)
     vector = gemini.with_keys(lambda emb: emb.embed_query(text, task_type="RETRIEVAL_QUERY"), "questions")
     with db.shared().tx() as c:
-        c.execute("INSERT OR REPLACE INTO query_embeddings (key, vector) VALUES (?, ?)", (key, json.dumps(vector)))
+        c.execute("INSERT INTO query_embeddings (key, vector) VALUES (?, ?) "
+                  "ON CONFLICT (key) DO UPDATE SET vector = excluded.vector", (key, json.dumps(vector)))
     return vector

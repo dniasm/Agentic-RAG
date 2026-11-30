@@ -1,4 +1,4 @@
-"""The Document service's own SQLite file (document.db).
+"""The Document service's own database: SQLite file document.db, or the `document` schema on Postgres.
 
   page_text         OCR text of a scanned page, keyed by the rendered image (services/document/ocr.py)
   query_embeddings  a question's embedding, keyed by model + dimension + text (services/document/embedding_cache.py)
@@ -9,7 +9,7 @@ handle per process.
 """
 import threading
 
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB, to_pg_schema
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS page_text (key TEXT PRIMARY KEY, text TEXT NOT NULL);
@@ -108,6 +108,12 @@ CREATE INDEX IF NOT EXISTS tasks_status ON batch_tasks (status);
 CREATE INDEX IF NOT EXISTS tasks_batch ON batch_tasks (batch_id, position);
 """
 
+# Postgres: the same tables (types rewritten by to_pg_schema), plus the insertion-order column SQLite has as rowid.
+PG_SCHEMA = to_pg_schema(SCHEMA) + """
+ALTER TABLE batches ADD COLUMN IF NOT EXISTS seq BIGSERIAL;
+ALTER TABLE document_uploads ADD COLUMN IF NOT EXISTS seq BIGSERIAL;
+"""
+
 _lock = threading.Lock()
 _db: ServiceDB | None = None
 
@@ -122,8 +128,16 @@ def _migrate(conn) -> None:
                  "SELECT id, conversation_id, owner, created_at FROM documents WHERE conversation_id IS NOT NULL")
 
 
-def open_db(path=None) -> ServiceDB:
-    return ServiceDB("document", SCHEMA, path, migrate=_migrate)
+def _migrate_pg(tx) -> None:
+    if "conversation_id" not in tx.columns("documents"):
+        tx.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS conversation_id TEXT")
+    tx.execute("INSERT INTO document_uploads (doc_id, conversation_id, owner, uploaded_at) "
+               "SELECT id, conversation_id, owner, created_at FROM documents WHERE conversation_id IS NOT NULL "
+               "ON CONFLICT DO NOTHING")
+
+
+def open_db(path=None, **options) -> ServiceDB:
+    return ServiceDB("document", SCHEMA, path, migrate=_migrate, pg_schema=PG_SCHEMA, pg_migrate=_migrate_pg, **options)
 
 
 def shared() -> ServiceDB:
