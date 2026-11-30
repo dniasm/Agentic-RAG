@@ -9,4 +9,4 @@ from backend.models.conversations import (  # noqa: F401
     list_tool_messages, rename_conversation, user_stats,
 )
 from backend.models.memory import add_fact, delete_fact, list_memories, set_fact  # noqa: F401
-from backend.models.users import create_user, get_user  # noqa: F401
+from backend.models.users import create_user  # noqa: F401

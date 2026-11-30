@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import BENCH_DIR, bench_user, load_questions  # noqa: E402
 
 from backend.graph.workflow import stream_agent  # noqa: E402
-from backend.models import database as db  # noqa: E402
+from backend.library import catalog  # noqa: E402
 
 SUBSET = ["ccs-supervisor", "ccs-tdidf", "ccs-weakness", "nlp-smoothing", "rg-vectorize",
           "wiki-bm25-b", "wiki-invindex", "sum-ccs", "oos-australia", "oos-sourdough"]
@@ -125,7 +125,7 @@ def main():
 
     configure_stage(args.stage)
     user = bench_user()
-    doc_names = [d["filename"] for d in db.list_documents(user["id"], status="indexed")]
+    doc_names = [d["original_name"] for d in catalog.list_documents(status="indexed", owner=user["id"])]
     questions = {q["id"]: q for q in load_questions()}
     rows = []
     for i, qid in enumerate(SUBSET):

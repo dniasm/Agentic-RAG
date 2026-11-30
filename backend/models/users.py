@@ -19,10 +19,3 @@ def create_user(username: str, password_hash: str) -> dict:
         user["username"] = f"{username}-{user['id'][:6]}"
         _call("ImportUsers", pb.ImportUsersRequest(users=[pb.ImportedUser(**user)]))
     return user
-
-
-def get_user(user_id: str) -> dict | None:
-    for u in _call("ListUsers", pb.ListUsersRequest()).users:
-        if u.id == user_id:
-            return {"id": u.id, "username": u.username, "created_at": u.created_at}
-    return None

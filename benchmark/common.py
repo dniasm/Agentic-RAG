@@ -14,10 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from services.user.accounts import hash_password  # noqa: E402
-from backend.models import database as db  # noqa: E402
-from services.document import vectorstore  # noqa: E402
+from services.document import catalog, vectorstore  # noqa: E402
 from services.document.ingestion import file_sha256, ingest_file  # noqa: E402
+from services.user import db as user_store  # noqa: E402
 
 BENCH_DIR = Path(__file__).resolve().parent
 BENCH_USER = "benchmark_bot"
@@ -34,10 +33,14 @@ def load_questions() -> list[dict]:
 
 
 def bench_user() -> dict:
-    db.init_db()
-    user = db.get_user_by_username(BENCH_USER)
-    if not user:  # random password: this account is never logged into
-        user = db.create_user(BENCH_USER, hash_password(secrets.token_urlsafe(24)))
+    """The benchmark's own account in the User service's database (opened in-process, like the corpus below)."""
+    users = user_store.open_db()
+    try:
+        user = next((u for u in user_store.list_users(users) if u["username"] == BENCH_USER), None)
+        if not user:  # random password: this account is never logged into
+            user, _, _ = user_store.sign_up(users, BENCH_USER, secrets.token_urlsafe(24))
+    finally:
+        users.close()
     return {"id": user["id"], "username": user["username"]}
 
 
@@ -47,14 +50,15 @@ def ensure_corpus(user: dict, reindex: bool = False) -> list[str]:
     for path in CORPUS_FILES:
         data = path.read_bytes()
         digest = file_sha256(data)
-        existing = db.find_document_by_hash(user["id"], digest)
+        existing = catalog.find_by_hash(digest, owner=user["id"])
         if existing and existing["status"] == "indexed" and not reindex:
-            names.append(existing["filename"])
+            names.append(existing["original_name"])
             continue
         if existing:
             vectorstore.delete_document_vectors(user["id"], existing["id"])
-            db.delete_document(user["id"], existing["id"])
-        doc = db.add_document(user["id"], path.name, digest, len(data))
+            catalog.delete_document(existing["id"])
+        doc = catalog.add_document(title=path.stem, original_name=path.name, file_name=path.name,
+                                   ext=path.suffix.lower(), sha256=digest, size_bytes=len(data), owner=user["id"])
         for attempt in range(4):  # the free embedding tier rate-limits big batches: back off and retry
             try:
                 result = ingest_file(path, user_id=user["id"], doc_id=doc["id"], filename=path.name)
@@ -64,7 +68,7 @@ def ensure_corpus(user: dict, reindex: bool = False) -> list[str]:
                     raise
                 print(f"   ingest {path.name} failed ({str(e)[:80]}), retrying in 60s")
                 time.sleep(60)
-        db.update_document(doc["id"], status="indexed", pages=result["pages"], chunks=result["chunks"])
+        catalog.update_document(doc["id"], {"status": "indexed", "pages": result["pages"], "chunks": result["chunks"]})
         print(f"   indexed {path.name}: {result['chunks']} chunks")
         names.append(path.name)
     return names
