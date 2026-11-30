@@ -194,18 +194,6 @@ def test_the_original_of_an_edited_document_is_a_duplicate(library_docs, tmp_pat
     assert len(catalog.list_documents()) == 4
 
 
-def test_the_upload_endpoint_says_edited_since(library_docs, signed_in):
-    from backend.library import editing
-    doc = catalog.get_document(library_docs["svm.txt"]["id"])   # now the signed-in user's
-    original = (config.LIBRARY_DIR / doc["file_name"]).read_bytes()
-    client = signed_in
-    same = client.post("/api/library/documents/upload", files={"files": ("svm.txt", original)}).json()[0]
-    assert same["status"] == "duplicate" and same["edited_since"] is False
-    editing.edit(doc["id"], "append", text="An extra line.")
-    later = client.post("/api/library/documents/upload", files={"files": ("svm.txt", original)}).json()[0]
-    assert later["status"] == "duplicate" and later["edited_since"] is True
-
-
 # ---------------------------------------------------------------- 10. a free-text queue task does all it says
 def test_a_free_text_task_does_every_change_it_names(library_docs, monkeypatch):
     from test_optimizations import Checked

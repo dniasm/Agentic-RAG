@@ -3,7 +3,7 @@
 The chat agent queues changes (queue_tasks). A background worker takes them in order. A structured change (rename,
 replace, append) runs in code with no model call; an edit only waits for room for its summary refresh. A free-text
 task runs through the same agent in its own session, once the minute has room for what the last one cost, and every
-model call inside it waits for room too (limits.WINDOW). STATE holds the timer the chat page's meter shows.
+model call inside it waits for room too (limits.WINDOW).
 """
 import logging
 import threading
@@ -15,7 +15,7 @@ from backend.library.logs import event
 log = logging.getLogger(__name__)
 
 _task_estimate = config.TASK_ESTIMATE_TOKENS   # what the next task is expected to cost, learned from the last
-STATE: dict = {"waiting_until": None, "reason": "", "running_task": None}   # waiting_until is epoch seconds
+STATE: dict = {"waiting_until": None}   # epoch seconds while waiting for room (the wait is logged once)
 _stop = threading.Event()
 _wake = threading.Event()
 _thread: threading.Thread | None = None
@@ -37,9 +37,9 @@ def wait_for_room(max_used: int, reason: str, sleep=_sleep) -> None:
             break
         if STATE["waiting_until"] is None:
             log.info("waiting %.0fs: %s (%d of %d tokens used)", seconds, reason, limits.WINDOW.used(), limits.WINDOW.limit)
-        STATE.update(waiting_until=time.time() + seconds, reason=reason)
+        STATE["waiting_until"] = time.time() + seconds
         sleep(min(seconds, 1.0))
-    STATE.update(waiting_until=None, reason="")
+    STATE["waiting_until"] = None
 
 
 class PacedModel:
@@ -165,7 +165,6 @@ def run_task(task: dict, sleep=_sleep, model=None) -> None:
         if _stop.is_set() or not current or current["status"] != "queued":
             return
         catalog.update_task(task["id"], status="running", started_at=catalog.now())
-        STATE["running_task"] = task["id"]
         def checkpoint(doc: dict) -> None:   # the document as it was, so a restart can tell whether this already ran
             catalog.update_task(task["id"], checkpoint={"doc_id": doc["id"], "sha256": doc["sha256"], "title": doc["title"]})
         try:
@@ -174,8 +173,6 @@ def run_task(task: dict, sleep=_sleep, model=None) -> None:
         except Exception as e:
             log.exception("Queued change %s failed", task["id"])
             status, reply, actions = "failed", f"{type(e).__name__}: {str(e)[:200]}", []
-        finally:
-            STATE["running_task"] = None
         catalog.update_task(task["id"], status=status, reply=reply, actions=actions, finished_at=catalog.now())
         event("task_end", task=task["id"], batch=task["batch_id"], kind="change", status=status, said=reply[:160])
         return
@@ -185,7 +182,6 @@ def run_task(task: dict, sleep=_sleep, model=None) -> None:
     if _stop.is_set() or not current or current["status"] != "queued":   # stopped, or cancelled while waiting
         return
     catalog.update_task(task["id"], status="running", started_at=catalog.now())
-    STATE["running_task"] = task["id"]
     try:
         result = agent.chat(f"batch-{task['batch_id']}-{task['id']}", task["instruction"],
                             model=PacedModel(model or agent.default_model(), sleep), batch=True, owner=owner)
@@ -200,8 +196,6 @@ def run_task(task: dict, sleep=_sleep, model=None) -> None:
         log.exception("Queued task %s failed", task["id"])
         catalog.update_task(task["id"], status="failed", reply=f"{type(e).__name__}: {str(e)[:200]}",
                             finished_at=catalog.now())
-    finally:
-        STATE["running_task"] = None
 
 
 def run_pending(sleep=_sleep, model=None) -> int:
@@ -266,17 +260,6 @@ def stop() -> None:
     _wake.set()
 
 
-def _wait_seconds() -> float:
-    waiting = STATE["waiting_until"]
-    return round(max(0.0, waiting - time.time()), 1) if waiting else 0
-
-
-def status_light(owner: str | None = None) -> dict:
-    """The live numbers only (no task lists): cheap enough to poll every second."""
-    return {**limits.WINDOW.snapshot(), "backup_used": limits.BACKUP_WINDOW.used(), "wait_seconds": _wait_seconds(),
-            "reason": STATE["reason"], "running_task": STATE["running_task"], "queued": catalog.count_queued_tasks(owner)}
-
-
 def summary(owner: str | None = None) -> dict:
     """What the agent tells the user when asked how the queue is going."""
     out = []
@@ -292,5 +275,5 @@ def summary(owner: str | None = None) -> dict:
 
 def status(owner: str | None = None) -> dict:
     """The queue panel: batches still running or queued in the last hour, with their tasks (polled every few
-    seconds while anything runs; the meter reads status_light)."""
+    seconds while anything runs)."""
     return {"batches": catalog.active_or_recent_batches(owner=owner)}

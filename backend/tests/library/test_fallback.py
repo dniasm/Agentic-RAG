@@ -4,7 +4,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage
 
-from backend.library import agent, batch, config, limits
+from backend.library import agent, config, limits
 from test_undo_and_batch import Clock
 
 
@@ -72,7 +72,6 @@ def test_the_backups_tokens_count_against_its_own_limit(models, library_docs):
     out = agent.chat("fb1", "hi", model=agent.GroqAgentModel())
     assert out["reply"] == "hello"
     assert limits.WINDOW.used() == 7000 and limits.BACKUP_WINDOW.used() == 1500
-    assert batch.status_light()["backup_used"] == 1500
     clock.t += 61
     assert agent.GroqAgentModel().invoke([]).response_metadata["model_name"] == config.AGENT_MODEL   # room again
 

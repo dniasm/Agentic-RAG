@@ -1149,10 +1149,9 @@ need the login cookie. Errors have the shape `{"detail": "message"}` (a rename's
 | `POST /library/documents/{id}/undo` | `{"edit_id"?}` | The document as it was before its latest edit, with `redo_id` — `409` when `edit_id` is no longer the latest |
 | `POST /library/documents/{id}/redo` | `{"edit_id"?}` | The undone edit back, under its own id — `409` when it isn't the one to redo |
 | `GET /library/documents/{id}/file` | `?inline=true` | The stored file (download, or shown in the browser) |
-| `GET /library/documents/{id}/pdf`, `/preview` | — | The document as a PDF; its text for the preview |
+| `GET /library/documents/{id}/pdf` | — | The document as a PDF |
 | `GET /library/queue` | — | `{"batches": [{id, created_at, tasks: [{instruction, status, reply, …}]}]}` (the last hour, or still running) |
 | `DELETE /library/batches/{id}` | — | `{"cancelled"}`: the batch's waiting tasks |
-| `GET /library/limits` | — | Groq tokens used in the last minute and the user's queue |
 
 `ChatResponse`: `{conversation_id, message_id, answer, tool, intent, sources, notices, rewritten_queries, evaluation,
 trace, latency_ms}` (the WebSocket's `final` event also carries `usage` and `turn_id`); `tool` is `rag | web_search | direct | greeting | no_results`.

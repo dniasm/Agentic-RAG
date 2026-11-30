@@ -1,5 +1,6 @@
 """The document library's HTTP API, mounted by backend/app.py at /api/library: the Documents page's actions
-(rename, undo, redo, preview, export, queue). Chat goes through /api/chat (backend/api/routes/chat.py).
+(rename, edit, undo, redo, the editor's text, the file and its PDF, the queue). Listing, uploading and removing
+documents are /api/documents (backend/api/routes/documents.py); chat goes through /api/chat (backend/api/routes/chat.py).
 
 Every endpoint needs a login (the app's cookie: backend/api/routes/auth.py), and works only
 in that user's library: another user's document, chat or batch answers as if it did not exist.
@@ -8,22 +9,16 @@ import logging
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from backend.api.dependencies import get_current_user
-from backend.library import auth, batch, catalog, config, export, library, naming, storage
+from backend.api.routes.documents import list_documents   # the Documents list, sent back after a change
+from backend.library import auth, batch, catalog, export, library, naming, storage
 from backend.library.logs import event
 
 router = APIRouter(prefix="/library", tags=["Library"])
-
-
-def _public(doc: dict) -> dict:
-    out = {k: doc[k] for k in ("id", "title", "original_name", "ext", "status", "error", "pages",
-                               "chunks", "summary", "keywords", "size_bytes", "created_at", "updated_at")}
-    out["file_name"] = Path(doc["file_name"]).name   # the stored name, without the user's folder
-    return out
 
 
 def _resume_unfinished() -> None:
@@ -50,51 +45,11 @@ def shutdown() -> None:
 
 
 # ---------------------------------------------------------------- who is asking
-current_user = get_current_user   # the one login (cookie), from backend/api/dependencies.py
-
-
 def _own_doc(doc_id: str, user: dict) -> dict:
     doc = catalog.get_document(doc_id)
     if not doc or doc["owner"] != user["id"]:
         raise HTTPException(404, "Document not found")
     return doc
-
-
-# ---------------------------------------------------------------- the user's library
-@router.get("/documents")
-def list_documents(user: dict = Depends(current_user)):
-    docs = catalog.list_documents(owner=user["id"])
-    histories = catalog.rename_histories()
-    return [{**_public(d), "history": histories.get(d["id"], [])} for d in docs]
-
-
-@router.post("/documents/upload")
-def upload(files: list[UploadFile] = File(...), user: dict = Depends(current_user)):
-    results = []
-    for f in files:
-        data = f.file.read(config.MAX_UPLOAD_MB * 1024 * 1024 + 1)
-        f.file.close()
-        try:
-            doc, duplicate = library.add_file(f.filename or "", data, owner=user["id"])
-        except library.LibraryError as e:
-            event("upload_rejected", file=f.filename, why=str(e), user=user["id"])
-            results.append({"file": f.filename, "status": "rejected", "error": str(e)})
-            continue
-        if not duplicate:
-            library.queue(doc["id"])
-        # a duplicate of the file as it was uploaded, though the document has been edited since
-        edited_since = duplicate and doc["sha256"] != library.rag.file_sha256(data)
-        results.append({"file": f.filename, "status": "duplicate" if duplicate else "queued", "document": _public(doc),
-                        "edited_since": edited_since})
-    return results
-
-
-@router.delete("/documents/{doc_id}", status_code=204)
-def delete_document(doc_id: str, user: dict = Depends(current_user)):
-    doc = _own_doc(doc_id, user)
-    if doc["status"] == "processing":
-        raise HTTPException(409, "The document is still being indexed")
-    library.delete(doc_id)
 
 
 class RenameIn(BaseModel):
@@ -103,7 +58,7 @@ class RenameIn(BaseModel):
 
 
 @router.post("/documents/{doc_id}/rename")
-def rename_document(doc_id: str, body: RenameIn, user: dict = Depends(current_user)):
+def rename_document(doc_id: str, body: RenameIn, user: dict = Depends(get_current_user)):
     """The Library page's Rename. A name another document already has is refused (409, with `conflicts`) until
     it is sent again with confirmed=true."""
     doc = _own_doc(doc_id, user)
@@ -137,7 +92,7 @@ def _edit_result(result: dict, doc_id: str, user: dict) -> dict:
 
 
 @router.post("/documents/{doc_id}/edit")
-def edit_document(doc_id: str, body: EditIn, user: dict = Depends(current_user)):
+def edit_document(doc_id: str, body: EditIn, user: dict = Depends(get_current_user)):
     """The preview's "Edit selection": replace the selected passage, through the same edit as the chat's (a PDF in
     place, checked; undo and redo). 409 with `ambiguous` (it appears in several places: select more, or
     replace_all) or `needs_conversion` (the PDF's look can't be kept: agree with convert_pdf); 400 for anything
@@ -166,7 +121,7 @@ class TextIn(BaseModel):
 
 
 @router.get("/documents/{doc_id}/text")
-def document_text(doc_id: str, user: dict = Depends(current_user)):
+def document_text(doc_id: str, user: dict = Depends(get_current_user)):
     """A TXT / MD document's whole text for the website's editor, and the SHA-256 to send back with the save."""
     doc = _own_doc(doc_id, user)
     from backend.library import editing
@@ -177,7 +132,7 @@ def document_text(doc_id: str, user: dict = Depends(current_user)):
 
 
 @router.put("/documents/{doc_id}/text")
-def save_document_text(doc_id: str, body: TextIn, user: dict = Depends(current_user)):
+def save_document_text(doc_id: str, body: TextIn, user: dict = Depends(get_current_user)):
     """Save the editor's text as one edit (Undo puts the old text back). 409 when the document changed since it
     was opened: nothing is overwritten."""
     doc = _own_doc(doc_id, user)
@@ -197,7 +152,7 @@ class UndoIn(BaseModel):
 
 
 @router.post("/documents/{doc_id}/undo")
-def undo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(current_user)):
+def undo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(get_current_user)):
     """Undo the document's most recent edit (the Undo button under an edit in the chat)."""
     doc = _own_doc(doc_id, user)
     from backend.library import editing
@@ -210,7 +165,7 @@ def undo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(curr
 
 
 @router.post("/documents/{doc_id}/redo")
-def redo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(current_user)):
+def redo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(get_current_user)):
     """Bring back the edit undone most recently (the Redo button under an undone edit in the chat)."""
     doc = _own_doc(doc_id, user)
     from backend.library import editing
@@ -223,7 +178,7 @@ def redo_edit(doc_id: str, body: UndoIn | None = None, user: dict = Depends(curr
 
 
 @router.get("/documents/{doc_id}/file")
-def download(doc_id: str, inline: bool = False, user: dict = Depends(current_user)):
+def download(doc_id: str, inline: bool = False, user: dict = Depends(get_current_user)):
     """The stored file; inline=true shows it in the browser (the PDF preview) instead of downloading it."""
     doc = _own_doc(doc_id, user)
     path = storage.local(doc["file_name"])
@@ -233,26 +188,8 @@ def download(doc_id: str, inline: bool = False, user: dict = Depends(current_use
                         content_disposition_type="inline" if inline else "attachment")
 
 
-PREVIEW_MAX_CHARS = 200_000
-
-
-@router.get("/documents/{doc_id}/preview")
-def preview(doc_id: str, user: dict = Depends(current_user)):
-    """The document's text for the preview window (a PDF is shown from /file?inline=true instead)."""
-    doc = _own_doc(doc_id, user)
-    if not (storage.local(doc["file_name"])).exists():
-        raise HTTPException(404, "File not found")
-    from backend.library import editing
-    try:
-        text = editing.document_text(doc)
-    except Exception as e:
-        raise HTTPException(500, f"Couldn't read this document: {str(e)[:200]}") from e
-    return {"title": doc["title"], "ext": doc["ext"], "text": text[:PREVIEW_MAX_CHARS],
-            "truncated": len(text) > PREVIEW_MAX_CHARS}
-
-
 @router.get("/documents/{doc_id}/pdf")
-def download_pdf(doc_id: str, user: dict = Depends(current_user)):
+def download_pdf(doc_id: str, user: dict = Depends(get_current_user)):
     """The document as a PDF: a PDF as it is stored, any other document laid out from its text."""
     doc = _own_doc(doc_id, user)
     if not (storage.local(doc["file_name"])).exists():
@@ -270,20 +207,13 @@ def download_pdf(doc_id: str, user: dict = Depends(current_user)):
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
-@router.get("/limits")
-def limits_now(user: dict = Depends(current_user)):
-    """Groq tokens used in the last minute (one allowance, shared by every user) and this user's queue: polled by the
-    page every second."""
-    return batch.status_light(user["id"])
-
-
 @router.get("/queue")
-def queue(user: dict = Depends(current_user)):
+def queue(user: dict = Depends(get_current_user)):
     return batch.status(user["id"])
 
 
 @router.delete("/batches/{batch_id}")
-def cancel_batch(batch_id: str, user: dict = Depends(current_user)):
+def cancel_batch(batch_id: str, user: dict = Depends(get_current_user)):
     found = catalog.get_batch(batch_id)
     if not found or found["owner"] != user["id"]:
         raise HTTPException(404, "Batch not found")

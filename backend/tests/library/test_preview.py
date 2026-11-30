@@ -32,10 +32,8 @@ def test_document_details_includes_headings(md_doc):  # noqa: F811
     assert out["headings"] == ["Measles Outbreak in Morocco 2023‐2025", "Key facts"]
 
 
-def test_preview_endpoints(md_doc, pdf_doc, client):  # noqa: F811
-    r = client.get(f"/api/library/documents/{md_doc['id']}/preview")
-    assert r.status_code == 200 and "Key facts" in r.json()["text"] and r.json()["truncated"] is False
+def test_the_file_endpoint_shows_or_downloads(pdf_doc, client):  # noqa: F811
     r = client.get(f"/api/library/documents/{pdf_doc['id']}/file?inline=true")
     assert r.headers["content-disposition"].startswith("inline")
     assert client.get(f"/api/library/documents/{pdf_doc['id']}/file").headers["content-disposition"].startswith("attachment")
-    assert client.get("/api/library/documents/nope/preview").status_code == 404
+    assert client.get("/api/library/documents/nope/file").status_code == 404

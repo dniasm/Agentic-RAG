@@ -327,10 +327,6 @@ def cancel_batch(batch_id: str) -> int:
     return reply.cancelled
 
 
-def count_queued_tasks(owner: str | None = None) -> int:
-    return _call("CountQueuedTasks", pb.CountQueuedRequest(owner=owner)).count
-
-
 def tasks_with_status(status: str) -> list[dict]:
     return [_task(t) for t in _call("TasksWithStatus", pb.TasksWithStatusRequest(status=status)).tasks]
 
