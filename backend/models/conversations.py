@@ -13,6 +13,10 @@ from backend.clients import get_clients
 from backend.library import catalog
 
 
+# A reply from the library/document agent carried out changes (rename, edit, undo): regenerating it would repeat them.
+NO_REGENERATE_TOOL = "manage_documents"
+
+
 def _call(rpc_name: str, request):
     clients = get_clients()
     return clients.call(getattr(clients.conversation, rpc_name), request)
@@ -32,7 +36,8 @@ def _msg(m: pb.Message) -> dict:
             "created_at": m.created_at, "latency_ms": m.latency_ms if m.HasField("latency_ms") else None,
             "rewritten": int(m.rewritten), "sufficient": int(m.sufficient) if m.HasField("sufficient") else None,
             "version_count": m.version_count or 1, "active_version": m.active_version or 1,
-            "edited": m.edited, "regenerated": m.regenerated}
+            "edited": m.edited, "regenerated": m.regenerated,
+            "regenerable": not (m.role == "assistant" and m.HasField("tool") and m.tool == NO_REGENERATE_TOOL)}
 
 
 # ---------------------------------------------------------------- conversations

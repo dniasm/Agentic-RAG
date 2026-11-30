@@ -80,3 +80,4 @@ class MessageOut(BaseModel):
     active_version: int = 1
     edited: bool = False        # user message: its text was edited
     regenerated: bool = False   # assistant message: this reply is a regeneration
+    regenerable: bool = True    # false for a reply that carried out a library action (regenerating would repeat it)

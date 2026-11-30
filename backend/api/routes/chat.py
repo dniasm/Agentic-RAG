@@ -624,6 +624,9 @@ def _start_exchange(conv_id: str, uid: str, user: dict, turn_id: str | None, new
         if target["role"] != "user":
             raise HTTPException(status_code=400, detail="Only a message you sent can be edited or regenerated.")
         reply = msgs[at + 1] if at + 1 < len(msgs) and msgs[at + 1]["role"] == "assistant" else None
+        if not edit and reply and not reply["regenerable"]:
+            raise HTTPException(status_code=400, detail="This reply carried out a library action; edit the message "
+                                                        "to give a new instruction instead.")
         message = new_text if edit else target["content"]
         before = msgs[:at]
         if settings.history_turns > 0:

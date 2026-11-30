@@ -169,6 +169,23 @@ def test_a_message_without_a_reply_gets_one_in_place(env):
                                          ("user", "later"), ("assistant", "later answer")]
 
 
+def test_a_library_action_reply_cant_be_regenerated_but_its_message_can_be_edited(env):
+    client, runs, remembered, allowance = env
+    uid = USERS["tok-a"]["id"]
+    conv = db.create_conversation(uid, "c")
+    u = db.add_message(conv["id"], "user", "rename the CV")["id"]
+    db.add_message(conv["id"], "assistant", "Renamed.", "manage_documents", {})
+    msgs = client.get(f"/conversations/{conv['id']}/messages").json()
+    assert [m["regenerable"] for m in msgs] == [True, False]
+    r = client.post(f"/conversations/{conv['id']}/messages/{u}/regenerate", json={})
+    assert r.status_code == 400 and r.json()["detail"] == (
+        "This reply carried out a library action; edit the message to give a new instruction instead.")
+    assert runs == [] and allowance.status(uid)[0]["used"] == 0
+    r, events = run(client, f"/conversations/{conv['id']}/messages/{u}/edit", {"message": "rename it to Resume"})
+    assert r.status_code == 202 and events[-1]["data"]["replaces"]["version"] == 2
+    assert client.get(f"/conversations/{conv['id']}/messages").json()[1]["regenerable"] is True   # new reply is plain
+
+
 def test_refusals(env):
     client, runs, remembered, allowance = env
     uid = USERS["tok-a"]["id"]
