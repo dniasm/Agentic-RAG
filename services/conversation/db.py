@@ -1,14 +1,14 @@
 """Conversation service SQL: conversations and messages, every read of a conversation scoped by its user id (a
 conversation that is not yours is simply not found). Plain sync functions; the servicer runs them on a thread.
 
-conversation.db is this service's own file (services.common.sqlite_db). `user_id` is the User service's id kept as
+conversation.db is this service's own file (services.common.db; the `conversation` schema on Postgres). `user_id` is the User service's id kept as
 a plain value: there is no foreign key to a table that lives in another service.
 """
 import json
 import uuid
 from datetime import datetime, timezone
 
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -35,6 +35,36 @@ CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, create
 CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
 """
 
+PG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    seq BIGSERIAL                  -- insertion order (SQLite's rowid)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tool TEXT,
+    meta TEXT,
+    created_at TEXT NOT NULL,
+    latency_ms INTEGER,
+    rewritten INTEGER NOT NULL DEFAULT 0,
+    sufficient INTEGER,
+    seq BIGSERIAL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
+"""
+
+# Both dialects return these only (Postgres' `seq` stays inside).
+CONV_COLS = "id, user_id, title, created_at, updated_at"
+MSG_COLS = "id, conversation_id, role, content, tool, meta, created_at, latency_ms, rewritten, sufficient"
+
 TITLE_MAX = 60
 
 
@@ -57,8 +87,8 @@ def stats_from_meta(meta: dict) -> dict:
     }
 
 
-def open_db(path=None) -> ServiceDB:
-    return ServiceDB("conversation", SCHEMA, path)
+def open_db(path=None, **options) -> ServiceDB:
+    return ServiceDB("conversation", SCHEMA, path, pg_schema=PG_SCHEMA, **options)
 
 
 def _row(cur) -> dict | None:
@@ -78,7 +108,7 @@ def create_conversation(db: ServiceDB, user_id: str, title: str) -> dict:
 
 def get_conversation(db: ServiceDB, user_id: str, conv_id: str) -> dict:
     with db.tx() as c:
-        conv = _row(c.execute("SELECT * FROM conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)))
+        conv = _row(c.execute(f"SELECT {CONV_COLS} FROM conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)))
     if conv is None:
         raise NotFound(conv_id)
     return conv
@@ -87,8 +117,8 @@ def get_conversation(db: ServiceDB, user_id: str, conv_id: str) -> dict:
 def list_conversations(db: ServiceDB, user_id: str) -> list[dict]:
     with db.tx() as c:
         return [dict(r) for r in c.execute(
-            "SELECT id, user_id, title, created_at, updated_at FROM conversations WHERE user_id = ? "
-            "ORDER BY updated_at DESC, rowid DESC", (user_id,))]
+            f"SELECT {CONV_COLS} FROM conversations WHERE user_id = ? "
+            f"ORDER BY updated_at DESC, {db.rowid} DESC", (user_id,))]
 
 
 def rename_conversation(db: ServiceDB, user_id: str, conv_id: str, title: str) -> dict:
@@ -96,7 +126,8 @@ def rename_conversation(db: ServiceDB, user_id: str, conv_id: str, title: str) -
     with db.tx() as c:
         c.execute("UPDATE conversations SET title = ? WHERE id = ? AND user_id = ?",
                   (title.strip()[:TITLE_MAX], conv_id, user_id))
-        conv = _row(c.execute("SELECT * FROM conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)))
+        conv = _row(c.execute(f"SELECT {CONV_COLS} FROM conversations WHERE id = ? AND user_id = ?",
+                              (conv_id, user_id)))
     if conv is None:
         raise NotFound(conv_id)
     return conv
@@ -127,24 +158,26 @@ def add_message(db: ServiceDB, conv_id: str, role: str, content: str, tool: str 
             "sufficient) VALUES (:id, :conversation_id, :role, :content, :tool, :meta, :created_at, :latency_ms, "
             ":rewritten, :sufficient)", {**msg, **stats_from_meta(meta)})
         c.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (msg["created_at"], conv_id))
-        return dict(c.execute("SELECT * FROM messages WHERE id = ?", (msg["id"],)).fetchone())
+        return dict(c.execute(f"SELECT {MSG_COLS} FROM messages WHERE id = ?", (msg["id"],)).fetchone())
 
 
 def list_messages(db: ServiceDB, conv_id: str, limit: int = 0) -> list[dict]:
     with db.tx() as c:
         if limit > 0:
-            cur = c.execute("SELECT * FROM (SELECT rowid AS _r, * FROM messages WHERE conversation_id = ? "
-                            "ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, _r", (conv_id, limit))
+            cur = c.execute(f"SELECT {MSG_COLS} FROM (SELECT {db.rowid} AS _r, * FROM messages WHERE conversation_id = ? "
+                            f"ORDER BY created_at DESC, {db.rowid} DESC LIMIT ?) AS recent ORDER BY created_at, _r",
+                            (conv_id, limit))
         else:
-            cur = c.execute("SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid", (conv_id,))
-        return [{k: v for k, v in dict(r).items() if k != "_r"} for r in cur]
+            cur = c.execute(f"SELECT {MSG_COLS} FROM messages WHERE conversation_id = ? ORDER BY created_at, {db.rowid}",
+                            (conv_id,))
+        return [dict(r) for r in cur]
 
 
 def list_tool_messages(db: ServiceDB, conv_id: str, tool: str) -> list[dict]:
     with db.tx() as c:
         return [dict(r) for r in c.execute(
             "SELECT id, meta, created_at FROM messages WHERE conversation_id = ? AND tool = ? "
-            "ORDER BY created_at, rowid", (conv_id, tool))]
+            f"ORDER BY created_at, {db.rowid}", (conv_id, tool))]
 
 
 def user_stats(db: ServiceDB, user_id: str) -> dict:
@@ -168,12 +201,13 @@ def import_conversation(db: ServiceDB, conv: dict, messages: list[dict]) -> tupl
     """Copy a conversation and its messages as they are (ids, timestamps); rows already there are left alone, so a
     second run copies nothing. Returns (conversation created, messages created)."""
     with db.tx() as c:
-        created = c.execute("INSERT OR IGNORE INTO conversations (id, user_id, title, created_at, updated_at) "
-                            "VALUES (:id, :user_id, :title, :created_at, :updated_at)", conv).rowcount
+        created = c.execute("INSERT INTO conversations (id, user_id, title, created_at, updated_at) "
+                            "VALUES (:id, :user_id, :title, :created_at, :updated_at) ON CONFLICT DO NOTHING",
+                            conv).rowcount
         n = 0
         for m in messages:
             n += c.execute(
-                "INSERT OR IGNORE INTO messages (id, conversation_id, role, content, tool, meta, created_at, "
+                "INSERT INTO messages (id, conversation_id, role, content, tool, meta, created_at, "
                 "latency_ms, rewritten, sufficient) VALUES (:id, :conversation_id, :role, :content, :tool, :meta, "
-                ":created_at, :latency_ms, :rewritten, :sufficient)", m).rowcount
+                ":created_at, :latency_ms, :rewritten, :sufficient) ON CONFLICT DO NOTHING", m).rowcount
     return bool(created), n

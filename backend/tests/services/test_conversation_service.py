@@ -33,8 +33,13 @@ migrate = _load_migrate()
 
 
 @pytest.fixture
-def running(tmp_path):
-    service = RunningService(lambda: build_service(store.open_db(tmp_path / "conversation.db"))).start()
+def db(make_db):
+    return make_db(store, "conversation")
+
+
+@pytest.fixture
+def running(db):
+    service = RunningService(lambda: build_service(db)).start()
     yield service
     service.stop()
 
@@ -98,7 +103,7 @@ def test_another_users_conversation_is_not_found_everywhere(stub):
     assert stub.GetStats(pb.GetStatsRequest(user_id="mallory"), timeout=5).conversations == 0
 
 
-def test_delete_takes_the_messages_with_it(stub, running, tmp_path):
+def test_delete_takes_the_messages_with_it(stub, db):
     a = new_chat(stub)
     say(stub, a.id)
     stub.DeleteConversation(pb.ConversationRef(user_id="u1", conversation_id=a.id), timeout=5)
@@ -107,7 +112,7 @@ def test_delete_takes_the_messages_with_it(stub, running, tmp_path):
     assert not stub.ListMessages(pb.ListMessagesRequest(conversation_id=a.id), timeout=5).messages
     assert code_of(stub.DeleteConversation, pb.ConversationRef(user_id="u1", conversation_id=a.id)) \
         == grpc.StatusCode.NOT_FOUND
-    with sqlite3.connect(tmp_path / "conversation.db") as con:
+    with db.tx() as con:
         assert con.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
 
 
