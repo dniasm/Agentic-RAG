@@ -9,5 +9,5 @@ from backend.tools import direct_answer
 
 
 def respond(query: str, history: list[dict], username: str, doc_count: int,
-            memories: list[dict] | None = None) -> str:
-    return direct_answer.converse(query, history, username, doc_count, memories)
+            memories: list[dict] | None = None, severity: str = "") -> str:
+    return direct_answer.converse(query, history, username, doc_count, memories, severity)

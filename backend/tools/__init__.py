@@ -132,6 +132,34 @@ SENSITIVE_RULES = (
     "you can do."
 )
 
+# Added to the care-first reply when the safety net found physical danger or self-harm (graph/sensitivity.py).
+SEVERITY_NOTES = {
+    "distress": (
+        "\n\n## This turn: the person first\n"
+        "The safety check found distress alongside a request. Reply only to the person: no steps, tips, "
+        "ingredients or any other part of what they asked for, not even a hint or a 'quick' version; say you're "
+        "glad to help with it whenever they're ready."
+    ),
+    "emergency": (
+        "\n\n## This is an emergency\n"
+        "The user (or someone with them) may be in physical danger right now. Lead with immediate safety, in the "
+        "first sentence: if anyone is hurt or in danger, call the local emergency number now (112 in most of the "
+        "world, 911 in the US and Canada, 999 in the UK) or ask someone nearby to, and move to a safe place away "
+        "from traffic or danger if they can do so safely. Then, briefly and warmly, say you're here with them. Do "
+        "NOT give the requested content and don't search for anything. Ask one short question about whether help "
+        "is on the way. This overrides the 1-3 sentence limit only as far as needed."
+    ),
+    "self_harm": (
+        "\n\n## Possible suicide or self-harm risk\n"
+        "Lead with the person and their safety, in the first sentences: say you take this seriously and are glad "
+        "they told you; if they are in immediate danger or have already hurt themselves, urge them to call the "
+        "local emergency number now (112, 911, 999) or a crisis line (988 in the US, Samaritans 116 123 in the UK "
+        "and Ireland, or their local equivalent), and to be near someone they trust rather than alone. Ask gently "
+        "if they are safe right now. No lists of methods, no lecture, and do NOT give any unrelated requested "
+        "content. This overrides the 1-3 sentence limit only as far as needed."
+    ),
+}
+
 # Shared by every answer writer. Direct answers use FORMAT_CORE: their prompt has its own follow-up rules.
 FORMAT_CORE = (
     "Use concise, natural prose by default. Answer the exact question first. "

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from backend.config.llm import invoke_answer, structured
 from backend.config.settings import settings
 from backend.tools import (
-    FORMAT_CORE, IDENTITY, SENSITIVE_RULES, clean_answer, history_to_messages, history_to_text, memories_for_decision,
+    FORMAT_CORE, IDENTITY, SENSITIVE_RULES, SEVERITY_NOTES, clean_answer, history_to_messages, history_to_text, memories_for_decision,
     memory_lines, today,
 )
 
@@ -246,9 +246,12 @@ def converse(
     username: str,
     doc_count: int,
     memories: list[dict] | None = None,
+    severity: str = "",
 ) -> str:
-    """Small talk, written by the same model and persona as every other answer."""
-    system = SMALL_TALK.format(today=today(), username=username, doc_count=doc_count) + SENSITIVE_RULES + IDENTITY
+    """Small talk, written by the same model and persona as every other answer. `severity` (emergency or
+    self_harm, from the safety net in graph/sensitivity.py) adds the lead-with-safety rule."""
+    system = (SMALL_TALK.format(today=today(), username=username, doc_count=doc_count) + SENSITIVE_RULES
+              + SEVERITY_NOTES.get(severity, "") + IDENTITY)
     return clean_answer(invoke_answer(_messages(query, history, memories or [], system=system),
                                       temperature=settings.chat_temperature))
 

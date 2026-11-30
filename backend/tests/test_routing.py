@@ -783,7 +783,7 @@ class PlaceholderGuard(unittest.TestCase):
 
     def test_the_greeting_node_never_sends_a_template(self):
         replies = iter(["Here: [Document Name]", "Here: [A concise description]"])
-        with mock.patch.object(nodes.greeting, "respond", side_effect=lambda *a: next(replies)):
+        with mock.patch.object(nodes.greeting, "respond", side_effect=lambda *a, **k: next(replies)):
             out = nodes.greeting_node({"query": "hello there", "history": []})
         self.assertEqual(out["answer"], guards.SAFE_ANSWER)
 
@@ -798,6 +798,12 @@ class PlaceholderGuard(unittest.TestCase):
 
 class SensitiveSupport(unittest.TestCase):
     """Care-first handling of distress messages (see tools.SENSITIVE_RULES). No API calls."""
+
+    def setUp(self):
+        # The safety-net classifier would call Qwen for these distress messages; keep the tests offline.
+        patcher = mock.patch.object(nodes.sensitivity, "classify", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_rules_are_in_every_answer_prompt(self):
         from backend.tools import FORMAT_RULES, SENSITIVE_RULES, direct_answer
