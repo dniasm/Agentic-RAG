@@ -14,7 +14,7 @@ from agentic_rag_proto import user_pb2 as pb
 from agentic_rag_proto import user_pb2_grpc as pb_grpc
 from services.common.log import audit
 from services.common.server import Service, serve
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB
 from services.user import accounts
 from services.user import db as store
 

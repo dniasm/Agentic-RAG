@@ -42,8 +42,8 @@ def clock():
 
 
 @pytest.fixture
-def running(tmp_path, clock):
-    service = RunningService(lambda: build_service(store.open_db(tmp_path / "user.db"), clock)).start()
+def running(make_db, clock):
+    service = RunningService(lambda: build_service(make_db(store, "user"), clock)).start()
     yield service
     service.stop()
 
@@ -108,11 +108,11 @@ def test_usage_for_one_account_and_for_all(stub, clock):
     assert later.rows[0].windows[0].used == 1
 
 
-def test_old_rows_are_pruned(tmp_path, stub, running, clock):
+def test_old_rows_are_pruned(make_db, stub, running, clock):
     reserve(stub, "u1", BURST)
     clock.now += 2 * 86400
     reserve(stub, "u2", BURST)
-    db = store.open_db(tmp_path / "user.db")   # a second handle on the same file
+    db = make_db(store, "user")   # a second handle on the same data
     try:
         with db.tx() as c:
             assert [r[0] for r in c.execute("SELECT user_id FROM chat_messages")] == ["u2"]
@@ -120,15 +120,14 @@ def test_old_rows_are_pruned(tmp_path, stub, running, clock):
         db.close()
 
 
-def test_counts_survive_a_restart_of_the_service(tmp_path, clock):
-    path = tmp_path / "user.db"
-    first = RunningService(lambda: build_service(store.open_db(path), clock)).start()
+def test_counts_survive_a_restart_of_the_service(make_db, clock):
+    first = RunningService(lambda: build_service(make_db(store, "user"), clock)).start()
     with grpc.insecure_channel(first.address) as channel:
         for _ in range(3):
             assert reserve(pb_grpc.UserServiceStub(channel), "u1", BURST).ok
     first.stop()
     clock.now += 60
-    second = RunningService(lambda: build_service(store.open_db(path), clock)).start()
+    second = RunningService(lambda: build_service(make_db(store, "user"), clock)).start()
     try:
         with grpc.insecure_channel(second.address) as channel:
             refused = reserve(pb_grpc.UserServiceStub(channel), "u1", BURST)

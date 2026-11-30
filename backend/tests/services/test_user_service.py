@@ -37,8 +37,13 @@ migrate = _load_migrate()
 
 
 @pytest.fixture
-def running(tmp_path):
-    service = RunningService(lambda: build_service(store.open_db(tmp_path / "user.db"))).start()
+def db(make_db):
+    return make_db(store, "user")
+
+
+@pytest.fixture
+def running(db):
+    service = RunningService(lambda: build_service(db)).start()
     yield service
     service.stop()
 
@@ -73,10 +78,10 @@ def test_sign_up_logs_in_and_the_token_validates(stub):
     assert stub.CountUsers(pb.CountUsersRequest(), timeout=5).count == 2
 
 
-def test_nothing_secret_is_stored_or_returned_as_given(stub, tmp_path, caplog):
+def test_nothing_secret_is_stored_or_returned_as_given(stub, db, caplog):
     caplog.set_level(logging.DEBUG)
     reply = sign_up(stub)
-    with sqlite3.connect(tmp_path / "user.db") as con:
+    with db.tx() as con:
         (stored,) = con.execute("SELECT password_hash FROM users").fetchone()
         tokens = [r[0] for r in con.execute("SELECT token_hash FROM auth_tokens")]
     assert PASSWORD not in stored and stored.startswith("pbkdf2_sha256$")
@@ -124,13 +129,13 @@ def test_log_out_ends_only_that_login(stub):
     assert not who(stub, "").found and not who(stub, "never-issued").found
 
 
-def test_an_expired_token_is_refused_and_swept(stub, tmp_path):
+def test_an_expired_token_is_refused_and_swept(stub, db):
     reply = sign_up(stub)
-    with sqlite3.connect(tmp_path / "user.db") as con:
+    with db.tx() as con:
         con.execute("UPDATE auth_tokens SET expires_at = '2000-01-01T00:00:00+00:00'")
     assert not who(stub, reply.token).found
     stub.LogIn(pb.LogInRequest(username="alice", password=PASSWORD), timeout=20)   # making a login sweeps old ones
-    with sqlite3.connect(tmp_path / "user.db") as con:
+    with db.tx() as con:
         assert con.execute("SELECT COUNT(*) FROM auth_tokens").fetchone()[0] == 1
 
 

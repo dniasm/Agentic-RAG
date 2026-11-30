@@ -89,7 +89,8 @@ def page_text(page: pymupdf.Page, program: str, cached_only: bool = False) -> st
             log.warning("OCR of page %d failed: %s", page.number + 1, str(e)[:200])
             return ""
     with db.shared().tx() as c:
-        c.execute("INSERT OR REPLACE INTO page_text (key, text) VALUES (?, ?)", (key, text))
+        c.execute("INSERT INTO page_text (key, text) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET text = excluded.text",
+                  (key, text.replace("\x00", "")))   # Postgres text can't hold NUL
     return text
 
 

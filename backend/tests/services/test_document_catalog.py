@@ -34,10 +34,15 @@ migrate = _load_migrate()
 
 @pytest.fixture(autouse=True)
 def empty_catalog():
-    with db.shared().tx() as c:
+    shared = db.shared()
+    with shared.tx() as c:
         for t in CLEARED:
             c.execute(f"DELETE FROM {t}")
-        c.execute("DELETE FROM sqlite_sequence WHERE name IN ('renames', 'edits', 'batch_tasks')")
+        if shared.postgres:   # DOCUMENT_DATABASE_URL set: ids count from 1 again
+            for t in ("renames", "edits", "batch_tasks"):
+                c.execute(f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), 1, false)")
+        else:
+            c.execute("DELETE FROM sqlite_sequence WHERE name IN ('renames', 'edits', 'batch_tasks')")
 
 
 @pytest.fixture
