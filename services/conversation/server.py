@@ -10,10 +10,12 @@ import grpc
 
 from agentic_rag_proto import conversation_pb2 as pb
 from agentic_rag_proto import conversation_pb2_grpc as pb_grpc
+from services.common import config
 from services.common.log import audit
 from services.common.server import Service, serve
 from services.common.db import ServiceDB
 from services.conversation import db as store
+from services.conversation.outbox import EventRelay
 
 log = logging.getLogger(__name__)
 NAME = "conversation"
@@ -55,8 +57,9 @@ def _row(m: pb.Message) -> dict:
 
 
 class ConversationServicer(pb_grpc.ConversationServiceServicer):
-    def __init__(self, db: ServiceDB):
+    def __init__(self, db: ServiceDB, relay: EventRelay | None = None):
         self.db = db
+        self.relay = relay
 
     async def _run(self, context, fn, *args):
         """Run a blocking store call off the event loop; NOT_FOUND and bad input become gRPC statuses."""
@@ -86,6 +89,8 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
     async def DeleteConversation(self, request, context):
         gone = await self._run(context, store.delete_conversation, request.user_id, request.conversation_id)
         audit("conversation_deleted", conversation=request.conversation_id, user=request.user_id, messages=gone)
+        if self.relay:
+            self.relay.notify()   # the event committed with the delete: push it to the subscribers (Memory)
         return pb.DeleteConversationReply()
 
     async def AddMessage(self, request, context):
@@ -129,14 +134,25 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
         return pb.ImportConversationReply(conversation_created=created, messages_created=n)
 
 
-def build_service(db: ServiceDB | None = None) -> Service:
-    """The service ready to bind and start; tests pass a database in a temporary folder."""
+def build_service(db: ServiceDB | None = None, subscribers: list[str] | None = None) -> Service:
+    """The service ready to bind and start; tests pass a database in a temporary folder. `subscribers` are the
+    addresses its events are pushed to (none by default: the events stay recorded; main() passes the configured ones)."""
     db = db or store.open_db()
+    relay = EventRelay(db, subscribers or [])
     service = Service(NAME)
-    service.register(pb_grpc.add_ConversationServiceServicer_to_server, ConversationServicer(db), GRPC_NAME)
+    service.register(pb_grpc.add_ConversationServiceServicer_to_server, ConversationServicer(db, relay), GRPC_NAME)
+
+    async def run_relay() -> None:   # runs from start() to stop(): the relay thread lives exactly that long
+        relay.start()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.to_thread(relay.stop)
+
+    service.run_in_background(run_relay)
     service.add_closer(db.close)
     return service
 
 
 def main() -> None:
-    serve(NAME, build_service)
+    serve(NAME, lambda: build_service(subscribers=config.event_subscribers()))

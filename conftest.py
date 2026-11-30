@@ -58,13 +58,15 @@ from services.document.server import build_service as _build_document  # noqa: E
 from services.conversation import db as _conversation_store  # noqa: E402
 from services.conversation.server import build_service as _build_conversation  # noqa: E402
 
-CONVERSATION_DB = _conversation_store.open_db()   # the service's own database
-CONVERSATION = RunningService(lambda: _build_conversation(CONVERSATION_DB)).start()
 USER_DB = _user_store.open_db()   # a test that must change rows the API can't (expire a login, wipe accounts) uses it
 USER = RunningService(lambda: _build_user(USER_DB)).start()
 MEMORY_DB = _memory_store.open_db()   # facts; the episodes are in <services dir>/memory_qdrant
 MEMORY_EPISODES = _EpisodeStore()
 MEMORY = RunningService(lambda: _build_memory(MEMORY_DB, MEMORY_EPISODES)).start()
+# The Conversation service pushes its "conversation deleted" events to the Memory service (the real subscriber wiring),
+# so it starts after it.
+CONVERSATION_DB = _conversation_store.open_db()   # the service's own database
+CONVERSATION = RunningService(lambda: _build_conversation(CONVERSATION_DB, [MEMORY.address])).start()
 DOCUMENT = RunningService(_build_document).start()   # passages in <services dir>/document_qdrant, caches in document.db
 from backend.config.settings import settings as _settings  # noqa: E402
 
@@ -82,7 +84,7 @@ def pytest_sessionfinish(session, exitstatus):
     chat._episode_worker.submit(lambda: None).result(timeout=30)
     api_meter.flush()   # counts still in memory go to the User service while it is running (not at interpreter exit)
     clients.reset_clients()
-    CONVERSATION.stop()
+    CONVERSATION.stop()   # (its event relay stops first; the Memory service is still up for it)
     DOCUMENT.stop()   # (closes its Qdrant folder and document.db)
     MEMORY.stop()
     USER.stop()

@@ -28,7 +28,9 @@ The **Documents** page does the same with buttons. See [Document library](#docum
 
 The browser talks REST to one **orchestrator** (FastAPI + LangGraph, `backend/`), which holds no database. Everything
 the server pushes back (chat answers as they are written, indexing progress, the batch queue) goes over one WebSocket
-per tab. The orchestrator calls four **gRPC services**, each owning its own data.
+per tab. The orchestrator calls four **gRPC services**, each owning its own data. Services do not call each other on a
+request's path; the one exception is asynchronous: the Conversation service pushes events to the Memory service (see
+[Service-to-service communication](#service-to-service-communication)).
 
 ```mermaid
 flowchart LR
@@ -364,10 +366,33 @@ The backend is an orchestrator that talks gRPC to four services (user, conversat
 | `agentic_rag_proto/` | Generated Python code (committed; never edit by hand) |
 | `services/common/` | `config.py` (addresses, data dir), `server.py` (gRPC server with health and graceful shutdown), `sqlite_db.py` (one SQLite file per service) |
 | `services/user/` | The User service: `server.py` (gRPC), `db.py` (SQL and schema), `accounts.py` (password hashing, tokens), `__main__.py` |
-| `services/conversation/` | The Conversation service: `server.py` (gRPC), `db.py` (SQL and schema), `__main__.py` |
-| `services/memory/` | The Memory service: `server.py` (gRPC), `db.py` (facts SQL), `vectors.py` (episodes in its own Qdrant folder), `__main__.py` |
+| `services/conversation/` | The Conversation service: `server.py` (gRPC), `db.py` (SQL, schema and the event outbox), `outbox.py` (relay that pushes events to subscribers), `__main__.py` |
+| `services/memory/` | The Memory service: `server.py` (gRPC, and the `EventSink` that receives events), `db.py` (facts SQL), `vectors.py` (episodes in its own Qdrant folder), `__main__.py` |
 | `services/document/` | The Document service (RAG half): `server.py` (gRPC), `ingestion.py` (load, clean, chunk, embed, store), `ocr.py`, `sparse.py`, `vectorstore.py` (its own Qdrant folder), `retrieval.py` (hybrid + RRF), `rerank.py` (Voyage + MMR), `search.py`, `embedding_cache.py`, `db.py` (`document.db`), `__main__.py` |
 | `backend/clients.py` | The orchestrator's gRPC clients: a channel per service, a deadline on every call, the request id sent along |
+| `services/common/clients.py` | The channel and request-id call helpers shared by the orchestrator and by a service that calls another |
+
+### Service-to-service communication
+
+Two kinds of call, on purpose:
+
+- **Synchronous (orchestrator to a service).** The orchestrator asks and waits: a deadline on every call, the request id
+  as metadata. This is everything a user's request needs an answer to.
+- **Asynchronous (service to service, events).** When one service's change matters to another, it does not call it in the
+  request. Deleting a chat is the first case: the orchestrator calls only the Conversation service, which deletes the chat
+  and, **in the same database transaction**, inserts a `conversation.deleted` row in its `outbox` table (a transactional
+  outbox, so the delete and its event are both saved or neither is). A relay thread then pushes pending rows to the
+  subscribers with `EventSink.Deliver` (`protos/agentic_rag_proto/events.proto`, deadline 3 s); the Memory service drops the
+  conversation's episodes. A row is marked delivered only after the subscriber acknowledged it. If the subscriber is down
+  the row stays pending and the relay retries with a growing delay (1 s up to 60 s); rows left pending are also retried when
+  the service starts. Delivery is at least once, so the receiver is idempotent (deleting twice is fine) and acknowledges
+  and ignores event types it does not know.
+
+The relay never polls: with nothing pending it sleeps on an in-process flag and does not touch the database, so a serverless
+Postgres can suspend. Subscribers come from `CONVERSATION_EVENT_SUBSCRIBERS` (comma-separated addresses); unset it is the
+Memory service's address (`MEMORY_SERVICE_ADDR`), empty means none and events just stay recorded. The request id travels in
+the event's metadata, so the log lines of the delete and of its delivery share one id. There are no call cycles: Memory
+never calls Conversation.
 
 Ports (override with the env variable, which both the service and the orchestrator read): user `50061`
 (`USER_SERVICE_ADDR`), conversation `50062` (`CONVERSATION_SERVICE_ADDR`), memory `50063` (`MEMORY_SERVICE_ADDR`),

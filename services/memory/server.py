@@ -10,6 +10,8 @@ import logging
 
 import grpc
 
+from agentic_rag_proto import events_pb2 as events_pb
+from agentic_rag_proto import events_pb2_grpc as events_grpc
 from agentic_rag_proto import memory_pb2 as pb
 from agentic_rag_proto import memory_pb2_grpc as pb_grpc
 from backend.config import voyage
@@ -22,6 +24,8 @@ from services.memory.vectors import EpisodeStore
 log = logging.getLogger(__name__)
 NAME = "memory"
 GRPC_NAME = "agentic_rag.v1.MemoryService"
+EVENTS_GRPC_NAME = "agentic_rag.v1.EventSink"
+CONVERSATION_DELETED = "conversation.deleted"   # published by the Conversation service (its outbox)
 
 
 def _opt(msg, name: str):
@@ -90,13 +94,32 @@ class MemoryServicer(pb_grpc.MemoryServiceServicer):
         return pb.CountMemoryReply(facts=facts, episodes=await self._run(context, self.episodes.count))
 
 
+class MemoryEventSink(events_grpc.EventSinkServicer):
+    """What other services tell this one (protos/agentic_rag_proto/events.proto). Delivery is at least once, so every
+    handler is safe to run twice; an event type it does not know is acknowledged and ignored."""
+
+    def __init__(self, servicer: MemoryServicer):
+        self.memory = servicer
+
+    async def Deliver(self, request, context):
+        if request.type != CONVERSATION_DELETED:
+            return events_pb.DeliverReply(handled=False)
+        # a conversation's episodes are all the memory data keyed to it (facts belong to the person, not a chat)
+        await self.memory._run(context, self.memory.episodes.delete_conversation, request.user_id,
+                               request.conversation_id)
+        log.info("conversation %s deleted: its episodes are gone (event %s)", request.conversation_id, request.id)
+        return events_pb.DeliverReply(handled=True)
+
+
 def build_service(db: ServiceDB | None = None, episodes: EpisodeStore | None = None) -> Service:
     """The service ready to bind and start; tests pass a database and an episode folder in a temporary folder.
     The episode collection is created here, at start."""
     db = db or store.open_db()
     episodes = episodes or EpisodeStore()
     service = Service(NAME)
-    service.register(pb_grpc.add_MemoryServiceServicer_to_server, MemoryServicer(db, episodes), GRPC_NAME)
+    servicer = MemoryServicer(db, episodes)
+    service.register(pb_grpc.add_MemoryServiceServicer_to_server, servicer, GRPC_NAME)
+    service.register(events_grpc.add_EventSinkServicer_to_server, MemoryEventSink(servicer), EVENTS_GRPC_NAME)
     service.add_closer(episodes.close)
     service.add_closer(db.close)
     return service

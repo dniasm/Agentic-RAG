@@ -17,7 +17,6 @@ from backend.graph.workflow import run_agent, stream_agent
 from backend.memory.store import (
     save_memory,
     search_memories,
-    delete_conversation_memories,
 )
 from backend.library import activity, agent, catalog
 from backend.models import conversations as convs
@@ -745,8 +744,8 @@ def delete_conversation(
             detail="Conversation not found",
         )
 
-    # Remove semantic episodes before deleting the SQLite conversation.
-    delete_conversation_memories(user["id"], conv_id)
+    # Only the Conversation service is called: it records a "conversation.deleted" event in the same transaction, and
+    # pushes it to the Memory service, which drops the conversation's episodes (services/conversation/outbox.py).
     db.delete_conversation(user["id"], conv_id)
 
 

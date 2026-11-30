@@ -22,7 +22,7 @@ jobs:
           - name: "user"
             tests: backend/tests/services/test_user_service.py backend/tests/services/test_user_chat_limits.py
           - name: "conversation"
-            tests: backend/tests/services/test_conversation_service.py backend/tests/services/test_conversation_versions.py
+            tests: backend/tests/services/test_conversation_service.py backend/tests/services/test_conversation_versions.py backend/tests/services/test_conversation_events.py
           - name: "memory"
             tests: backend/tests/services/test_memory_service.py backend/tests/services/test_memory_vectors_remote.py
           - name: "document"
@@ -68,7 +68,7 @@ jobs:
           pytest -q -rs -p no:cacheprovider
           backend/tests/services/test_services_db.py
           backend/tests/services/test_user_service.py backend/tests/services/test_user_chat_limits.py
-          backend/tests/services/test_conversation_service.py backend/tests/services/test_conversation_versions.py backend/tests/services/test_memory_service.py
+          backend/tests/services/test_conversation_service.py backend/tests/services/test_conversation_versions.py backend/tests/services/test_conversation_events.py backend/tests/services/test_memory_service.py
           backend/tests/services/test_document_service.py backend/tests/services/test_document_catalog.py
 
   generated-code:

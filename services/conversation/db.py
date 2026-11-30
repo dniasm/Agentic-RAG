@@ -8,7 +8,8 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from services.common.db import ServiceDB
+from services.common.db import ServiceDB, to_pg_schema
+from services.common.log import get_request_id
 
 # Every version of an exchange (a user message and the reply right after it). The messages rows hold the ACTIVE
 # version's text, so every read, the stats and the history keep working; version 1 ('original') is recorded from
@@ -31,6 +32,25 @@ CREATE TABLE IF NOT EXISTS message_versions (
     UNIQUE (user_message_id, version_no)
 );
 CREATE INDEX IF NOT EXISTS idx_versions_conv ON message_versions(conversation_id, user_message_id);
+"""
+
+# The transactional outbox: an event row is written in the same transaction as the change it announces, so the change
+# and its event are both there or neither is. The relay (services/conversation/outbox.py) pushes pending rows
+# (delivered_at IS NULL) to the subscribers. CREATE IF NOT EXISTS: an existing database gets the table when the service
+# next opens it. created_at and delivered_at are milliseconds since the epoch.
+OUTBOX_SQL = """
+CREATE TABLE IF NOT EXISTS outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,   -- delivery order
+    id TEXT NOT NULL UNIQUE,
+    type TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    request_id TEXT NOT NULL DEFAULT '',     -- the trace the change happened in: the delivery logs under it
+    created_at BIGINT NOT NULL,
+    delivered_at BIGINT,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox(delivered_at, seq);
 """
 
 SCHEMA = """
@@ -56,7 +76,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
-""" + VERSIONS_SQL
+""" + VERSIONS_SQL + OUTBOX_SQL
 
 PG_SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -82,13 +102,14 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
-""" + VERSIONS_SQL
+""" + VERSIONS_SQL + to_pg_schema(OUTBOX_SQL)
 
 # Both dialects return these only (Postgres' `seq` stays inside).
 CONV_COLS = "id, user_id, title, created_at, updated_at"
 MSG_COLS = "id, conversation_id, role, content, tool, meta, created_at, latency_ms, rewritten, sufficient"
 
 TITLE_MAX = 60
+EVENT_CONVERSATION_DELETED = "conversation.deleted"
 VERSION_KINDS = ("edit", "regenerate")
 
 
@@ -157,15 +178,53 @@ def rename_conversation(db: ServiceDB, user_id: str, conv_id: str, title: str) -
     return conv
 
 
+def _now_ms() -> int:
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+def _emit(c, event_type: str, user_id: str, conv_id: str) -> None:
+    """Record an event in the caller's transaction (the outbox)."""
+    rid = get_request_id()
+    c.execute("INSERT INTO outbox (id, type, user_id, conversation_id, request_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+              (uuid.uuid4().hex, event_type, user_id, conv_id, "" if rid == "-" else rid, _now_ms()))
+
+
 def delete_conversation(db: ServiceDB, user_id: str, conv_id: str) -> int:
-    """Returns how many messages went with it."""
+    """Returns how many messages went with it. The "conversation.deleted" event is recorded in the same transaction."""
     with db.tx() as c:
         gone = c.execute("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND EXISTS "
                          "(SELECT 1 FROM conversations WHERE id = ? AND user_id = ?)",
                          (conv_id, conv_id, user_id)).fetchone()[0]
         if c.execute("DELETE FROM conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)).rowcount == 0:
             raise NotFound(conv_id)
+        _emit(c, EVENT_CONVERSATION_DELETED, user_id, conv_id)
     return gone
+
+
+# ----------------------------------------------------------------------------------------------------------- outbox
+def pending_events(db: ServiceDB, limit: int = 50) -> list[dict]:
+    """Events not yet delivered to every subscriber, oldest first."""
+    with db.tx() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id, type, user_id, conversation_id, request_id, created_at, attempts FROM outbox "
+            "WHERE delivered_at IS NULL ORDER BY seq LIMIT ?", (limit,))]
+
+
+def mark_delivered(db: ServiceDB, event_id: str) -> None:
+    with db.tx() as c:
+        c.execute("UPDATE outbox SET delivered_at = ?, attempts = attempts + 1 WHERE id = ?", (_now_ms(), event_id))
+
+
+def mark_failed(db: ServiceDB, event_id: str) -> None:
+    with db.tx() as c:
+        c.execute("UPDATE outbox SET attempts = attempts + 1 WHERE id = ?", (event_id,))
+
+
+def prune_delivered(db: ServiceDB, older_than_ms: int) -> int:
+    """Forget events delivered before the cutoff (a delivered row is only a record)."""
+    with db.tx() as c:
+        return c.execute("DELETE FROM outbox WHERE delivered_at IS NOT NULL AND delivered_at < ?",
+                         (older_than_ms,)).rowcount
 
 
 def add_message(db: ServiceDB, conv_id: str, role: str, content: str, tool: str | None, meta_json: str) -> dict:

@@ -12,6 +12,7 @@ from grpc_health.v1 import health_pb2, health_pb2_grpc
 
 from agentic_rag_proto import conversation_pb2_grpc, document_pb2_grpc, memory_pb2_grpc, user_pb2_grpc
 from backend.config.settings import Settings, settings as default_settings
+from services.common.clients import call as shared_call, open_channel
 from services.common.config import SERVICE_ADDRESSES
 from services.common.log import REQUEST_ID_HEADER, get_request_id
 
@@ -26,7 +27,7 @@ class Clients:
         self._health_timeout = settings.grpc_health_timeout_seconds
         self.addresses = {name: getattr(settings, attr) for name, (_, attr) in SERVICES.items()}
         # channels connect lazily, so building Clients needs no running service
-        self._channels = {name: grpc.insecure_channel(addr) for name, addr in self.addresses.items()}
+        self._channels = {name: open_channel(addr) for name, addr in self.addresses.items()}
         self.conversation = conversation_pb2_grpc.ConversationServiceStub(self._channels["conversation"])
         self.user = user_pb2_grpc.UserServiceStub(self._channels["user"])
         self.memory = memory_pb2_grpc.MemoryServiceStub(self._channels["memory"])
@@ -39,10 +40,7 @@ class Clients:
         """Run one unary RPC with the standard deadline (or `timeout`, for a call the service may spend longer on,
         such as one waiting for a Voyage slot), carrying the current request id so the service's log lines join the
         request's trace. gRPC errors propagate as grpc.RpcError."""
-        rid = get_request_id()
-        if rid != "-":   # "-" is "no request" (a background job): the service then starts its own trace
-            metadata = (*(metadata or ()), (REQUEST_ID_HEADER, rid))
-        return rpc(request, timeout=self._timeout if timeout is None else timeout, metadata=metadata)
+        return shared_call(rpc, request, self._timeout if timeout is None else timeout, metadata)
 
     def call_stream(self, rpc, requests, timeout: float | None = None):
         """Start a streaming RPC (an iterator of requests in, an iterator of replies out) with the current request id.
