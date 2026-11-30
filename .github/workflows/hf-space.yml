@@ -1,0 +1,42 @@
+name: "Deploy · Hugging Face Space"
+run-name: "Deploy to Hugging Face Space · ${{ github.ref_name }}"
+
+# Every push to main is copied to the Hugging Face Space, which builds the Dockerfile and runs it (like Render does).
+# Setup (README "Hosting on Hugging Face Spaces"): repository variable HF_SPACE = "<user>/<space>", repository secret
+# HF_TOKEN = a Hugging Face token with write access to that Space. Without them this job does nothing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: hf-space
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.HF_SPACE != '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Push a snapshot of main to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          set -eu
+          [ -n "$HF_TOKEN" ] || { echo "HF_TOKEN secret is not set"; exit 1; }
+          # The Space reads its settings from the front matter of its README; the app listens on 8000.
+          # Binary files need Git LFS on Hugging Face and the image doesn't use them: benchmark results and the wiki
+          # document stay on GitHub only.
+          rm -rf .git benchmark claude_wiki.docx
+          { printf -- '---\ntitle: Agentic RAG\nemoji: 📚\ncolorFrom: blue\ncolorTo: gray\nsdk: docker\napp_port: 8000\npinned: false\n---\n\n'
+            cat README.md; } > README.tmp && mv README.tmp README.md
+          git init -q -b main
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy ${GITHUB_SHA}"
+          # One commit with no history: the Space only needs the current files.
+          git push -q --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
+          echo "Pushed ${GITHUB_SHA} to https://huggingface.co/spaces/${HF_SPACE}"

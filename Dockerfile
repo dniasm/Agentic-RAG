@@ -23,9 +23,13 @@ COPY protos/ protos/
 COPY scripts/ scripts/
 COPY --from=web /web/dist frontend/dist
 # writable folders for the non-root user: logs, each service's data, the orchestrator's document files
-RUN useradd --system --no-create-home app \
-    && mkdir -p /app/logs /data/services /data/library \
-    && chown -R app /app/logs /data \
+# uid 1000: hosts that start the container as user 1000 instead of root (Hugging Face Spaces) then run as `app` too,
+# so the folders below are already theirs. Default data paths, the same as render.yaml's, for hosts without a blueprint.
+ENV SERVICES_DATA_DIR=/data/services LIBRARY_DATA_DIR=/data/library DATABASE_PATH=/data/orchestrator/app.db \
+    QDRANT_PATH=/data/orchestrator/qdrant LOG_DIR=/data/logs
+RUN useradd --system --uid 1000 --create-home --home-dir /home/app app \
+    && mkdir -p /app/logs /data/services /data/library /data/orchestrator /data/logs \
+    && chown -R app /app/logs /data /home/app \
     && sed -i 's/\r$//' scripts/docker-entrypoint.sh && chmod +x scripts/docker-entrypoint.sh
 # Starts as root only to give the data folders (a Render disk is mounted root-owned) to `app`, then runs as `app`.
 ENTRYPOINT ["scripts/docker-entrypoint.sh"]

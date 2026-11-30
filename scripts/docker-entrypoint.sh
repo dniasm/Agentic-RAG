@@ -12,4 +12,7 @@ if [ "$(id -u)" = "0" ]; then
     mkdir -p "$HOME" && chown app "$HOME"
     exec setpriv --reuid=app --regid=app --clear-groups "$@"
 fi
+# Started as a non-root user (Hugging Face Spaces runs the image as uid 1000 = `app`): no folders to hand over, but
+# libpq still needs a HOME it can read (see above), and the platform may leave HOME at / or unset.
+[ -w "${HOME:-/nonexistent}" ] || export HOME=/home/app
 exec "$@"

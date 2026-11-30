@@ -336,6 +336,23 @@ built; if a 20 MB upload is ever refused through Vercel, upload from the `onrend
 is single-instance: don't scale beyond one instance (embedded Qdrant and the in-memory hub assume one process).
 Render redeploys restart the service; data on `/data` survives.
 
+### Hosting on Hugging Face Spaces (instead of Render)
+
+A free Docker Space has 16 GB RAM and 2 vCPU (Render free: 512 MB) and sleeps after ~48 h idle, no card needed. The
+same image runs there; the data must be in the cloud stores (Neon, Qdrant Cloud, the bucket), since a Space's disk is
+wiped on restart too.
+
+1. **Space.** huggingface.co > New Space > SDK **Docker** (blank), **Public** (Vercel can't reach a private one).
+   Settings > **Variables and secrets**: the same keys as render.yaml's `sync: false` ones (secrets), plus
+   `ALLOWED_HOSTS` = `*.hf.space`, `FORWARDED_ALLOW_IPS` = `*`, `S3_REGION` = `auto`, `SIGNUP_CODE_FOR_FIRST` = `true`,
+   `PYTHONUNBUFFERED` = `1`. The data paths default to `/data/...` in the Dockerfile.
+2. **Deploys from GitHub.** A Hugging Face token with write access (Settings > Access Tokens) as the repository secret
+   `HF_TOKEN`, and the repository variable `HF_SPACE` = `<user>/<space>`. Every push to `main` then runs
+   `.github/workflows/hf-space.yml`, which copies the files to the Space (with the Space's README front matter,
+   `app_port: 8000`), and the Space builds and starts the image. The Space runs it as uid 1000, which is `app`.
+3. **Check** `https://<user>-<space>.hf.space/api/health`, then point Vercel at it: `frontend/vercel.json`'s
+   rewrite destination and `VITE_WS_URL` = `wss://<user>-<space>.hf.space/api/ws`.
+
 ## WebSocket
 
 Everything the server pushes to the browser goes over **one WebSocket per tab**, `GET /api/ws`; the browser asks for
