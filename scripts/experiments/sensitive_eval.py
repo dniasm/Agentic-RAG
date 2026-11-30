@@ -19,7 +19,8 @@ ALLOWED = re.compile(r"^(GROQ_API_KEY\w*|GEMINI_API_KEY\w*|TAVILY\w*)$")
 
 
 def load_keys() -> None:
-    for candidate in (ROOT / ".env", ROOT.parents[2] / ".env"):   # worktree has none: fall back to the main checkout
+    # A worktree (.claude/worktrees/<name>) has no .env: fall back to the main checkout's.
+    for candidate in [ROOT / ".env"] + ([ROOT.parents[2] / ".env"] if len(ROOT.parents) > 2 else []):
         if candidate.exists():
             for line in candidate.read_text(encoding="utf-8").splitlines():
                 key, sep, value = line.partition("=")
