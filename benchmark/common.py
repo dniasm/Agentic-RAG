@@ -14,18 +14,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend.api.security import hash_password  # noqa: E402
+from services.user.accounts import hash_password  # noqa: E402
 from backend.models import database as db  # noqa: E402
 from services.document import vectorstore  # noqa: E402
 from services.document.ingestion import file_sha256, ingest_file  # noqa: E402
 
 BENCH_DIR = Path(__file__).resolve().parent
 BENCH_USER = "benchmark_bot"
-CORPUS_FILES = [ROOT / "CCS_using_SVM.pdf", ROOT / "nlp_research_gate.pdf", ROOT / "nlp.pdf",
+CORPUS = ROOT / "benchmark" / "corpus"
+CORPUS_FILES = [CORPUS / "CCS_using_SVM.pdf", CORPUS / "nlp_research_gate.pdf", CORPUS / "nlp.pdf",
                 *sorted((BENCH_DIR / "corpus" / "wikipedia").glob("*.md")),
                 # Added 2026-10-02: other subjects and document types (law, finance/tables, health, .docx)
-                ROOT / "CELEX_32016R0679_EN_TXT.pdf", ROOT / "World Bank Annual Report 2024.pdf",
-                ROOT / "9789240061262-eng.pdf", ROOT / "claude_wiki.docx"]
+                CORPUS / "CELEX_32016R0679_EN_TXT.pdf", CORPUS / "World Bank Annual Report 2024.pdf",
+                CORPUS / "9789240061262-eng.pdf", CORPUS / "claude_wiki.docx"]
 
 
 def load_questions() -> list[dict]:

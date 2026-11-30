@@ -128,7 +128,7 @@ def main():
         "errors": sum(isinstance(x, str) for x in par),
     }
 
-    pdf = BENCH_DIR.parent / "nlp.pdf"
+    pdf = BENCH_DIR / "corpus" / "nlp.pdf"
     s = time.perf_counter()
     pages, _ = load_file(pdf)
     parts = split_documents(pages)

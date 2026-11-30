@@ -35,3 +35,6 @@ backend/vector_db/qdrant_data.before-merge/
 logs/
 .neon
 node_modules/
+
+# local run output (uvicorn/vite redirected to files)
+*.log

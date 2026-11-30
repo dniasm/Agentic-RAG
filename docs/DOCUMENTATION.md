@@ -294,7 +294,7 @@ server proxies it to `http://127.0.0.1:8000`. In production the backend serves t
 
 ```
 day7/
-├── app.py, requirements.txt, README.md, claude_wiki.docx
+├── app.py, requirements.txt, README.md
 ├── docs/                 documentation (this file)
 ├── backend/              FastAPI app, LangGraph agent, retrieval, memory, tests
 │   ├── app.py, web.py    the FastAPI app; serving the built front end
@@ -332,7 +332,7 @@ Most backend folders contain an empty `__init__.py`; it only lets Python import 
 | `app.py` | Re-exports `backend/app.py`, so `uvicorn app:app --reload` works from the project root. |
 | `requirements.txt` | Python dependencies for the backend, benchmarks and tests. |
 | `README.md` | Quick start, workflow summary, headline measurements, API summary. |
-| `claude_wiki.docx` | A Word document in the benchmark corpus (exercises DOCX ingestion). |
+| `benchmark/corpus/claude_wiki.docx` | A Word document in the benchmark corpus (exercises DOCX ingestion). |
 | `.gitignore` | Keeps secrets (`.env`), runtime data, third-party PDFs, `node_modules` and build output out of git. |
 | `.env` | API keys and overrides (not committed; see §4 and §5). |
 
