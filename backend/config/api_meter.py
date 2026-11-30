@@ -127,9 +127,8 @@ def latest_headers() -> dict[tuple[int, str], dict]:
 
 # ---------------------------------------------------------------- storage (the User service's api_usage table)
 def _call(rpc_name: str, request):
-    from backend.clients import get_clients
-    clients = get_clients()
-    return clients.call(getattr(clients.user, rpc_name), request)
+    from backend.clients import call_service
+    return call_service("user", rpc_name, request)
 
 
 def _why(e: Exception) -> str:

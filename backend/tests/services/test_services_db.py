@@ -5,7 +5,6 @@ import uuid
 
 import pytest
 
-from services.common import db as svc_db
 from services.common.db import ServiceDB, database_url, to_pg_schema, translate
 from services.user import db as user_store
 
@@ -119,11 +118,6 @@ def test_user_names_ignore_case_on_postgres():
         assert user_store.log_in(db, "ALICE", "correct horse battery")[0]["username"] == "Alice"
     finally:
         db.drop_namespace()
-
-
-def test_module_exports_stay_importable():
-    from services.common import sqlite_db
-    assert sqlite_db.ServiceDB is svc_db.ServiceDB
 
 
 def test_database_url_tolerates_pasted_quotes_and_spaces(monkeypatch):

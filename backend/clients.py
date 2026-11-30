@@ -84,6 +84,12 @@ def get_clients() -> Clients:
         return _shared
 
 
+def call_service(service: str, rpc_name: str, request, timeout: float | None = None):
+    """One unary call by name on the shared clients: call_service("document", "GetCatalogDocument", request)."""
+    clients = get_clients()
+    return clients.call(getattr(getattr(clients, service), rpc_name), request, timeout=timeout)
+
+
 def reset_clients() -> None:
     """Close the shared clients; the next get_clients() dials the addresses in the settings again."""
     global _shared

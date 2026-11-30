@@ -20,7 +20,7 @@ import time
 import grpc
 
 from agentic_rag_proto import user_pb2 as pb
-from backend.clients import get_clients
+from backend.clients import call_service
 from backend.library import config
 from backend.library.logs import event
 from services.user import accounts
@@ -50,9 +50,8 @@ class UserServiceDown(Exception):
 def _call(rpc_name: str, request):
     """One User service call. Answers about the person come back as grpc.RpcError; an unreachable or failing
     service is UserServiceDown."""
-    clients = get_clients()
     try:
-        return clients.call(getattr(clients.user, rpc_name), request)
+        return call_service("user", rpc_name, request)
     except grpc.RpcError as e:
         if e.code() in _ANSWERS:
             raise

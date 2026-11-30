@@ -5,6 +5,7 @@ A `Service` is built, started and stopped the same way in production (`serve_for
 """
 import asyncio
 import contextlib
+import functools
 import logging
 import signal
 import time
@@ -22,6 +23,19 @@ STOP_PATIENCE_SECONDS = 5.0  # how long past the grace period we wait for gRPC t
 
 
 HEALTH_CHECK_METHOD = "/grpc.health.v1.Health/Check"
+
+
+async def run_blocking(context, fn, *args, errors=(), **kwargs):
+    """Run a blocking call off the event loop. The exceptions that are answers become gRPC statuses: each
+    (exception type, status, message) in `errors` (message None: the exception's own text), then ValueError as
+    INVALID_ARGUMENT. Anything else propagates."""
+    try:
+        return await asyncio.to_thread(functools.partial(fn, *args, **kwargs))
+    except Exception as e:
+        for kind, code, message in (*errors, (ValueError, grpc.StatusCode.INVALID_ARGUMENT, None)):
+            if isinstance(e, kind):
+                await context.abort(code, message or str(e)[:200])
+        raise
 
 
 class RequestIdInterceptor(grpc.aio.ServerInterceptor):

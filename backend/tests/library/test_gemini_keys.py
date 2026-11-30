@@ -11,7 +11,7 @@ import pytest
 
 from backend.config import api_meter, gemini, redact
 from backend.config.settings import settings
-from backend.library import catalog, embed_budget, library
+from backend.library import embed_budget, library
 from services.document import ingestion
 from services.document.embedding_cache import embed_query as real_embed_query   # (the library tests' fixture fakes both)
 from services.document.ingestion import embed_paced as real_embed_paced

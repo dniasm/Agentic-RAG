@@ -6,7 +6,7 @@ settings.collection_name); files, versions and logs live under settings.library_
 """
 from pathlib import Path
 
-from backend.config.settings import PROJECT_ROOT, settings
+from backend.config.settings import settings
 
 DATA_DIR = Path(settings.library_data_dir).resolve()
 LIBRARY_DIR = DATA_DIR / "library"        # the stored files, named after their current title

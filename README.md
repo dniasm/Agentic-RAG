@@ -364,7 +364,7 @@ The backend is an orchestrator that talks gRPC to four services (user, conversat
 |---|---|
 | `protos/agentic_rag_proto/` | The `.proto` sources |
 | `agentic_rag_proto/` | Generated Python code (committed; never edit by hand) |
-| `services/common/` | `config.py` (addresses, data dir), `server.py` (gRPC server with health and graceful shutdown), `sqlite_db.py` (one SQLite file per service) |
+| `services/common/` | `config.py` (addresses, data dir), `server.py` (gRPC server with health and graceful shutdown), `db.py` (each service's own database: SQLite, or Postgres when a URL is set) |
 | `services/user/` | The User service: `server.py` (gRPC), `db.py` (SQL and schema), `accounts.py` (password hashing, tokens), `__main__.py` |
 | `services/conversation/` | The Conversation service: `server.py` (gRPC), `db.py` (SQL, schema and the event outbox), `outbox.py` (relay that pushes events to subscribers), `__main__.py` |
 | `services/memory/` | The Memory service: `server.py` (gRPC, and the `EventSink` that receives events), `db.py` (facts SQL), `vectors.py` (episodes in its own Qdrant folder), `__main__.py` |

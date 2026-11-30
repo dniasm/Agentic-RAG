@@ -6,11 +6,12 @@ import subprocess
 import pytest
 import tiktoken
 
+from backend.config.settings import PROJECT_ROOT
 from backend.library import agent, batch, catalog, config, library
 from test_agent import turn
 from test_editing import stored
 
-QUEUE_JS = config.PROJECT_ROOT / "frontend" / "src" / "lib" / "queue.js"
+QUEUE_JS = PROJECT_ROOT / "frontend" / "src" / "lib" / "queue.js"
 
 
 # ---------------------------------------------------------------- a big library can still be listed

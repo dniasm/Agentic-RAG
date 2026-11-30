@@ -5,9 +5,8 @@ user.db is this service's own file (services.common.db), or the `user_svc` schem
 table of the whole app.
 """
 import uuid
-from datetime import datetime, timezone
 
-from services.common.db import ServiceDB, to_pg_schema
+from services.common.db import ServiceDB, to_pg_schema, utc_now
 from services.user import accounts
 
 _USERS_SQLITE = """
@@ -77,10 +76,6 @@ def open_db(path=None, **options) -> ServiceDB:
     return ServiceDB("user", SCHEMA, path, pg_schema=PG_SCHEMA, **options)
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _public(row) -> dict:
     return {"id": row["id"], "username": row["username"], "created_at": row["created_at"]}
 
@@ -92,9 +87,9 @@ def count_users(db: ServiceDB) -> int:
 
 def _add_token(c, user_id: str) -> str:
     token, hashed, expires = accounts.new_token()
-    c.execute("DELETE FROM auth_tokens WHERE expires_at < ?", (_now(),))
+    c.execute("DELETE FROM auth_tokens WHERE expires_at < ?", (utc_now(),))
     c.execute("INSERT INTO auth_tokens (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-              (hashed, user_id, _now(), expires))
+              (hashed, user_id, utc_now(), expires))
     return token
 
 
@@ -107,7 +102,7 @@ def sign_up(db: ServiceDB, username: str, password: str, password_hash: str | No
         first = c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
         user_id = uuid.uuid4().hex[:12]
         if c.execute("INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?) "
-                     "ON CONFLICT DO NOTHING", (user_id, username, password_hash, _now())).rowcount == 0:
+                     "ON CONFLICT DO NOTHING", (user_id, username, password_hash, utc_now())).rowcount == 0:
             raise UsernameTaken(username)   # the name, ignoring case, is another account's
         user = _public(c.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
         return user, _add_token(c, user_id), first
@@ -134,7 +129,7 @@ def user_for_token(db: ServiceDB, token: str) -> dict | None:
         return None
     with db.tx() as c:
         row = c.execute("SELECT u.* FROM auth_tokens t JOIN users u ON u.id = t.user_id "
-                        "WHERE t.token_hash = ? AND t.expires_at > ?", (accounts.token_hash(token), _now())).fetchone()
+                        "WHERE t.token_hash = ? AND t.expires_at > ?", (accounts.token_hash(token), utc_now())).fetchone()
     return _public(row) if row else None
 
 

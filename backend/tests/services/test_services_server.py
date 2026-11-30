@@ -12,7 +12,7 @@ from backend.clients import SERVICES, Clients
 from backend.config.settings import Settings
 from services.common import config
 from services.common.server import Service
-from services.common.sqlite_db import ServiceDB
+from services.common.db import ServiceDB
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -132,6 +132,7 @@ def test_calls_that_wait_for_voyage_get_a_deadline_longer_than_the_wait(monkeypa
     deadline must outlast that wait, or it cancels the call and the answer loses its documents (seen live: 5 s cut
     off a search waiting up to 10 s for a rerank slot). Plain calls keep the short standard deadline."""
     from agentic_rag_proto import document_pb2, memory_pb2
+    from backend import clients
     from backend.config.settings import settings
     from backend.documents import rag
     from backend.memory import store
@@ -149,8 +150,7 @@ def test_calls_that_wait_for_voyage_get_a_deadline_longer_than_the_wait(monkeypa
                     "StoreEpisode": memory_pb2.StoreEpisodeReply(id="e1"),
                     "CountPassages": document_pb2.CountPassagesReply()}[rpc]
 
-    monkeypatch.setattr(rag, "get_clients", FakeClients)
-    monkeypatch.setattr(store, "get_clients", FakeClients)
+    monkeypatch.setattr(clients, "_shared", FakeClients())   # what get_clients() hands every module
     rag.search(["q"], "u1")
     rag.rerank_texts("q", ["a"])
     store.search_memories("u1", "q")

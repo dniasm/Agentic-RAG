@@ -8,7 +8,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from services.common.db import ServiceDB, to_pg_schema
+from services.common.db import ServiceDB, to_pg_schema, utc_now
 from services.common.log import get_request_id
 
 # Every version of an exchange (a user message and the reply right after it). The messages rows hold the ACTIVE
@@ -117,10 +117,6 @@ class NotFound(Exception):
     pass
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def stats_from_meta(meta: dict) -> dict:
     """latency_ms; rewritten (0/1: the question was reworded to search); sufficient (None if the answer wasn't
     evaluated, else 0/1)."""
@@ -142,7 +138,7 @@ def _row(cur) -> dict | None:
 
 
 def create_conversation(db: ServiceDB, user_id: str, title: str) -> dict:
-    now = _now()
+    now = utc_now()
     conv = {"id": uuid.uuid4().hex, "user_id": user_id, "title": (title.strip()[:TITLE_MAX] or "New chat"),
             "created_at": now, "updated_at": now}
     with db.tx() as c:
@@ -232,7 +228,7 @@ def add_message(db: ServiceDB, conv_id: str, role: str, content: str, tool: str 
     if not isinstance(meta, dict):
         raise ValueError("meta must be a JSON object")
     msg = {"id": uuid.uuid4().hex, "conversation_id": conv_id, "role": role, "content": content, "tool": tool,
-           "meta": json.dumps(meta), "created_at": _now()}
+           "meta": json.dumps(meta), "created_at": utc_now()}
     with db.tx() as c:
         if c.execute("SELECT 1 FROM conversations WHERE id = ?", (conv_id,)).fetchone() is None:
             raise NotFound(conv_id)
@@ -390,7 +386,7 @@ def commit_version(db: ServiceDB, user_id: str, conv_id: str, uid: str, kind: st
     if not isinstance(meta, dict):
         raise ValueError("meta must be a JSON object")
     meta_json = json.dumps(meta)
-    now = _now()
+    now = utc_now()
     with db.tx() as c:
         u, reply = _exchange(c, db, user_id, conv_id, uid)
         reply_id = reply["id"] if reply else (assistant_id or uuid.uuid4().hex)

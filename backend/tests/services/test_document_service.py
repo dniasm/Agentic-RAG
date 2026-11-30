@@ -14,7 +14,6 @@ import grpc
 import pytest
 
 from agentic_rag_proto import document_pb2 as pb
-from agentic_rag_proto import document_pb2_grpc as pb_grpc
 from backend.config.settings import settings
 from backend.documents import rag
 from services.common.log import REQUEST_ID_HEADER, get_request_id, request_id_scope

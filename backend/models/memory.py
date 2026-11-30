@@ -4,13 +4,13 @@ They live in the Memory service (services/memory/, its own memory.db); these fun
 (backend/clients.py) and return the same dicts the old SQL did, so every caller is unchanged. app.db has no facts
 table any more (scripts/migrate_memory.py copies an old one, and the older user_memory table, into the service).
 """
+from functools import partial
+
 from agentic_rag_proto import memory_pb2 as pb
-from backend.clients import get_clients
+from backend.clients import call_service
 
 
-def _call(rpc_name: str, request):
-    clients = get_clients()
-    return clients.call(getattr(clients.memory, rpc_name), request)
+_call = partial(call_service, "memory")   # one Memory service call by RPC name
 
 
 def list_memories(user_id: str) -> list[dict]:

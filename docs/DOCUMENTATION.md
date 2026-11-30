@@ -573,7 +573,7 @@ Data:
 | `common/config.py` | Service addresses (`<NAME>_SERVICE_ADDR`), the listen-host override (`GRPC_LISTEN_HOST`) and the data folder (`SERVICES_DATA_DIR`). |
 | `common/server.py` | The gRPC server base: health service, request-id and logging interceptors, graceful shutdown. |
 | `common/inprocess.py` | Runs a real service inside a test process on an ephemeral port. |
-| `common/sqlite_db.py`, `log.py`, `tokens.py` | One SQLite file per service; the shared log format; the keyword tokenizer. |
+| `common/db.py`, `log.py`, `tokens.py` | Each service's own database (SQLite, or Postgres when a URL is set); the shared log format; the keyword tokenizer. |
 | `user/` | `server.py` (13 RPCs), `db.py` (users, auth_tokens, embed_usage, api_usage), `accounts.py` (hashing, tokens). |
 | `conversation/` | `server.py` (10 RPCs), `db.py` (conversations, messages). |
 | `memory/` | `server.py` (10 RPCs), `db.py` (user_facts), `vectors.py` (episodes in Qdrant). |
