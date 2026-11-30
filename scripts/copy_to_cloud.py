@@ -56,7 +56,8 @@ def load_env(extra: dict | None = None) -> dict:
 
 
 def pg_url(env: dict, service: str) -> str | None:
-    return env.get(f"{service.upper()}_DATABASE_URL") or env.get("DATABASE_URL") or None
+    return (env.get(f"{service.upper()}_DATABASE_URL") or env.get("DATABASE_URL_UNPOOLED")
+            or env.get("DATABASE_URL") or None)
 
 
 def s3_key(env: dict, rel: str) -> str:

@@ -35,8 +35,10 @@ PG_NAMESPACES = {"user": "user_svc"}   # `user` is a reserved word in Postgres
 
 
 def database_url(name: str) -> str | None:
-    """`<NAME>_DATABASE_URL`, else `DATABASE_URL`, else None (SQLite)."""
-    return os.environ.get(f"{name.upper()}_DATABASE_URL") or os.environ.get("DATABASE_URL") or None
+    """`<NAME>_DATABASE_URL`, else `DATABASE_URL_UNPOOLED` (Neon's direct URL: the schema is set per connection, which
+    its pooler would lose), else `DATABASE_URL`, else None (SQLite)."""
+    return (os.environ.get(f"{name.upper()}_DATABASE_URL") or os.environ.get("DATABASE_URL_UNPOOLED")
+            or os.environ.get("DATABASE_URL") or None)
 
 
 def to_pg_schema(schema: str) -> str:
