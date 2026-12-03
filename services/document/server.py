@@ -14,23 +14,19 @@ import tempfile
 from pathlib import Path
 
 import grpc
-from qdrant_client import models
 
 from agentic_rag_proto import document_pb2 as pb
 from agentic_rag_proto import document_pb2_grpc as pb_grpc
 from backend.config import gemini, voyage
-from services.common.server import Service, serve
-from services.document import db, ingestion, ocr, rerank, search, sparse, vectorstore
+from services.common.proto import optional
+from services.common.server import Service, run_blocking, serve
+from services.document import db, ingestion, ocr, rerank, search, vectorstore
 from services.document.catalog_server import CatalogMixin
 
 log = logging.getLogger(__name__)
 NAME = "document"
 GRPC_NAME = "agentic_rag.v1.DocumentService"
 _DONE = object()   # ends an event queue
-
-
-def _opt(msg, name: str):
-    return getattr(msg, name) if msg.HasField(name) else None
 
 
 def _passage(h: dict) -> pb.Passage:
@@ -62,11 +58,8 @@ def failure_of(e: Exception) -> pb.Failure:
 class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
     # ---------------------------------------------------------------- helpers
     async def _run(self, context, fn, *args, **kwargs):
-        """Run a blocking call off the event loop; bad input becomes INVALID_ARGUMENT."""
-        try:
-            return await asyncio.to_thread(lambda: fn(*args, **kwargs))
-        except ValueError as e:
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e)[:200])
+        """A blocking call; bad input becomes INVALID_ARGUMENT."""
+        return await run_blocking(context, fn, *args, **kwargs)
 
     async def _receive(self, request_iterator, context) -> tuple[object, Path]:
         """The first message (the file's description) and the rest written to a temporary file; returns (start, path)."""
@@ -130,7 +123,7 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
         def work(progress):
             result = ingestion.ingest_file(
                 path, user_id=start.user_id, doc_id=start.doc_id, filename=start.filename or path.name,
-                file_name=start.file_name or None, max_passages=_opt(start, "max_passages"), progress=progress)
+                file_name=start.file_name or None, max_passages=optional(start, "max_passages"), progress=progress)
             from backend.config import api_meter
             api_meter.flush()   # the embedding requests this file used count against the day right away
             return pb.IngestEvent(done=pb.IngestDone(**result))
@@ -169,9 +162,9 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
     # ---------------------------------------------------------------- finding
     async def Search(self, request, context):
         found = await self._run(
-            context, search.search, list(request.queries), request.user_id, k=_opt(request, "k"),
-            min_score=_opt(request, "min_score"), doc_id=_opt(request, "doc_id"), mode=_opt(request, "mode"),
-            rerank_query=_opt(request, "rerank_query"), mmr=request.mmr)
+            context, search.search, list(request.queries), request.user_id, k=optional(request, "k"),
+            min_score=optional(request, "min_score"), doc_id=optional(request, "doc_id"), mode=optional(request, "mode"),
+            rerank_query=optional(request, "rerank_query"), mmr=request.mmr)
         reply = pb.SearchReply(passages=[_passage(h) for h in found["passages"]], reranked=found["reranked"],
                                zone=found["zone"])
         if found["best_relevance"] is not None:
@@ -188,10 +181,6 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
         for item in scored:
             relevance[item["i"]] = item["relevance"]
         return pb.RerankReply(reranked=True, relevance=relevance, scorer=scored[0]["scorer"] if scored else "voyage")
-
-    async def GetDenseVectors(self, request, context):
-        vectors = await self._run(context, vectorstore.get_dense_vectors, list(request.ids))
-        return pb.GetDenseVectorsReply(vectors=[pb.Vector(values=v or []) for v in vectors])
 
     # ---------------------------------------------------------------- the index
     async def DeleteDocumentVectors(self, request, context):
@@ -211,7 +200,7 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
             with db.shared().tx() as c:
                 pages = c.execute("SELECT COUNT(*) FROM page_text").fetchone()[0]
                 queries = c.execute("SELECT COUNT(*) FROM query_embeddings").fetchone()[0]
-            return vectorstore.count(_opt(request, "user_id"), _opt(request, "doc_id")), pages, queries
+            return vectorstore.count(optional(request, "user_id"), optional(request, "doc_id")), pages, queries
         passages, pages, queries = await self._run(context, count)
         return pb.CountPassagesReply(passages=passages, page_texts=pages, query_embeddings=queries)
 
@@ -225,33 +214,6 @@ class DocumentServicer(CatalogMixin, pb_grpc.DocumentServiceServicer):
                 state.cooldown_seconds = cooldowns[k]
             keys.append(state)
         return pb.KeyStatesReply(keys=keys)
-
-    # ---------------------------------------------------------------- migration
-    async def ImportPassages(self, request, context):
-        def points():
-            for p in request.passages:
-                if len(p.dense) != vectorstore.settings.embedding_dim:
-                    raise ValueError(f"passage {p.id}: needs a dense vector of {vectorstore.settings.embedding_dim} numbers")
-                yield models.PointStruct(
-                    id=p.id, payload=json.loads(p.payload_json),
-                    vector={vectorstore.DENSE: list(p.dense),
-                            vectorstore.SPARSE: models.SparseVector(indices=list(p.sparse.indices),
-                                                                    values=list(p.sparse.values))})
-        created = await self._run(context, lambda: vectorstore.import_points(list(points())))
-        return pb.DocumentImportReply(created=created)
-
-    async def ImportCaches(self, request, context):
-        def copy():
-            made = 0
-            with db.shared().tx() as c:
-                for table, column, rows in (("page_text", "text", request.page_texts),
-                                            ("query_embeddings", "vector", request.query_embeddings)):
-                    for r in rows:
-                        made += c.execute(f"INSERT INTO {table} (key, {column}) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                                          (r.key, r.value)).rowcount
-            return made
-        return pb.DocumentImportReply(created=await self._run(context, copy))
-
 
 def build_service() -> Service:
     """The service ready to bind and start; the passage collection is created (or its size checked) here, at start."""

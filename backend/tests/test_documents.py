@@ -3,7 +3,6 @@ background by the library's one queue (no API calls; temporary database and fold
 
     python -m unittest backend.tests.test_documents -v
 """
-import os
 import tempfile
 import unittest
 from pathlib import Path

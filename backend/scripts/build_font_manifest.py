@@ -17,7 +17,7 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-from backend.library.pdf_edit import _ps_name, font_key
+from backend.library.pdf_edit import font_key
 
 CM_SUPER = "https://mirrors.mit.edu/CTAN/fonts/ps-type1/cm-super/pfb/{file}"
 LIBERATION = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"

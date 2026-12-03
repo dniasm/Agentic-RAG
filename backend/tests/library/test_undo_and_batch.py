@@ -195,13 +195,12 @@ def test_a_queued_task_cannot_queue_more(library_docs, clock):
     assert catalog.get_batch(created["id"])["tasks"][0]["status"] == "not_done"
 
 
-def test_live_meter_numbers_follow_the_window(library_docs, clock):
-    catalog.add_batch("s", ["a", "b"])
+def test_the_token_window_counts_down(library_docs, clock):
     limits.WINDOW.record(5000)
-    live = batch.status_light()
-    assert live["used"] == 5000 and live["limit"] == 8000 and live["queued"] == 2
+    live = limits.WINDOW.snapshot()
+    assert live["used"] == 5000 and live["limit"] == 8000
     assert live["free_in"] == pytest.approx(60)
     clock.t += 45
-    assert batch.status_light()["free_in"] == pytest.approx(15)       # counts down as the minute passes
+    assert limits.WINDOW.snapshot()["free_in"] == pytest.approx(15)   # counts down as the minute passes
     clock.t += 15
-    assert batch.status_light()["used"] == 0
+    assert limits.WINDOW.snapshot()["used"] == 0

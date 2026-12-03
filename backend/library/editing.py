@@ -19,9 +19,7 @@ import re
 import shutil
 from pathlib import Path
 
-import pymupdf
-
-from backend.library import catalog, config, embed_budget, library, pdf_edit, storage, summaries, titles
+from backend.library import catalog, config, embed_budget, library, pdf_edit, storage, summaries
 from backend.library.logs import event
 from backend.documents import rag
 

@@ -27,7 +27,13 @@ import re
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+
+
+def utc_now(timespec: str = "auto") -> str:
+    """The current UTC time as ISO 8601, the form every service stores its timestamps in."""
+    return datetime.now(timezone.utc).isoformat(timespec=timespec)
 
 from services.common import config
 

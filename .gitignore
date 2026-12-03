@@ -28,7 +28,7 @@ test_corpus/files/
 .claude/
 skills-lock.json
 
-# kept by backend/scripts/merge_library.py --apply until stage 7
+# a local backup the old library merge left behind (delete it by hand when no longer wanted)
 backend/vector_db/qdrant_data.before-merge/
 
 # logs (services/common/log.py, scripts/logs.py)

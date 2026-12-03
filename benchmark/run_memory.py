@@ -80,7 +80,6 @@ def main():
     all_cases = json.loads((BENCH_DIR / "memory_cases.json").read_text(encoding="utf-8"))["cases"]
     ids = [a for a in sys.argv[1:] if not a.startswith("--")]
     cases = [c for c in all_cases if c["id"] in ids] if ids else all_cases
-    db.init_db()
     pace = {"spent": []}
     rows = []
     for case in cases:

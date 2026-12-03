@@ -5,9 +5,8 @@ memory.db is this service's own file (services.common.db; the `memory` schema on
 value: there is no foreign key to a table that lives in another service.
 """
 import uuid
-from datetime import datetime, timezone
 
-from services.common.db import ServiceDB
+from services.common.db import ServiceDB, utc_now
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS user_facts (
@@ -41,10 +40,6 @@ def open_db(path=None, **options) -> ServiceDB:
     return ServiceDB("memory", SCHEMA, path, pg_schema=PG_SCHEMA, **options)
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _need(**fields: str) -> None:
     for name, value in fields.items():
         if not value or not value.strip():
@@ -66,7 +61,7 @@ def list_facts(db: ServiceDB, user_id: str) -> list[dict]:
 
 
 def _add(c, user_id: str, memory_key: str, value: str) -> None:
-    now = _now()
+    now = utc_now()
     cur = c.execute("UPDATE user_facts SET updated_at = ? WHERE user_id = ? AND memory_key = ? AND lower(value) = lower(?)",
                     (now, user_id, memory_key, value))
     if cur.rowcount == 0:
@@ -99,21 +94,3 @@ def delete_fact(db: ServiceDB, user_id: str, memory_key: str, value: str | None)
                             (user_id, memory_key, value))
         return cur.rowcount
 
-
-def import_facts(db: ServiceDB, facts: list[dict]) -> int:
-    """Rows as they are (ids and timestamps kept); one already there (same id, or same user, key and value ignoring
-    case) is left alone. Returns how many were created."""
-    created = 0
-    with db.tx() as c:
-        for f in facts:
-            _need(id=f["id"], user_id=f["user_id"], memory_key=f["memory_key"], value=f["value"])
-            created += c.execute(
-                "INSERT INTO user_facts (id, user_id, memory_key, value, created_at, updated_at) "
-                "VALUES (:id, :user_id, :memory_key, :value, :created_at, :updated_at) ON CONFLICT DO NOTHING",
-                f).rowcount
-    return created
-
-
-def count_facts(db: ServiceDB) -> int:
-    with db.tx() as c:
-        return c.execute("SELECT COUNT(*) FROM user_facts").fetchone()[0]

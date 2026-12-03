@@ -9,7 +9,7 @@ import logging
 import re
 from pathlib import Path
 
-from backend.library import config, editing, storage
+from backend.library import editing, storage
 
 log = logging.getLogger(__name__)
 

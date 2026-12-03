@@ -36,8 +36,6 @@ service DocumentService {
   // are not in the index). reranked=false when it could not.
   rpc Rerank(RerankRequest) returns (RerankReply);
 
-  // Stored dense vectors of passages, in the order of the ids (empty vector: not found).
-  rpc GetDenseVectors(GetDenseVectorsRequest) returns (GetDenseVectorsReply);
   // Removes every passage of one document of one user.
   rpc DeleteDocumentVectors(DocumentRef) returns (DeleteReply);
   // Sets metadata fields (title, file_name) on every passage of a document, without embedding anything.
@@ -47,11 +45,6 @@ service DocumentService {
 
   // The state of the Gemini key pool (cooldowns, keys Google rejected, keys sharing a quota) for the admin page.
   rpc KeyStates(KeyStatesRequest) returns (KeyStatesReply);
-
-  // Idempotent bulk copy for scripts/migrate_documents_rag.py (and tests): passages keep their ids, vectors and payloads
-  // (nothing is embedded again); the caches keep their keys. Rows already there are left as they are.
-  rpc ImportPassages(ImportPassagesRequest) returns (DocumentImportReply);
-  rpc ImportCaches(ImportCachesRequest) returns (DocumentImportReply);
 
   // ---- the library catalog (document.db). One call per atomic operation; free-form JSON columns are JSON strings.
   // Documents
@@ -90,18 +83,12 @@ service DocumentService {
   rpc TasksRunFor(LibrarySessionRef) returns (TasksRunReply);
   rpc PendingTasksFor(LibrarySessionRef) returns (CountReply);
   rpc NextQueuedTask(CatalogOwnerlessRequest) returns (OptionalTask);
-  // Picks the next queued task and marks it running (started_at = now) in one transaction.
-  rpc ClaimNextTask(CatalogOwnerlessRequest) returns (OptionalTask);
   rpc GetTask(TaskRef) returns (OptionalTask);
   rpc UpdateTask(UpdateTaskRequest) returns (TaskOwner);        // says whose batch it is, for the queue push
   rpc CancelBatch(BatchRef) returns (CancelBatchReply);
-  rpc CountQueuedTasks(CountQueuedRequest) returns (CountReply);
   rpc TasksWithStatus(TasksWithStatusRequest) returns (TaskList);
   rpc RequeueRunningTasks(CatalogOwnerlessRequest) returns (CountReply);
   rpc GiveLegacyChatsAndBatchesTo(GiveLegacyRequest) returns (DeleteReply);
-  // Migration (scripts/migrate_library_catalog.py)
-  rpc ImportCatalog(ImportCatalogRequest) returns (ImportCatalogReply);
-  rpc CountCatalog(CatalogOwnerlessRequest) returns (CountCatalogReply);
 }
 
 message IngestStart {
@@ -223,10 +210,6 @@ message RerankReply {
   string scorer = 3;
 }
 
-message GetDenseVectorsRequest { repeated string ids = 1; }
-message Vector { repeated float values = 1; }
-message GetDenseVectorsReply { repeated Vector vectors = 1; }
-
 message DocumentRef {
   string user_id = 1;
   string doc_id = 2;
@@ -257,27 +240,6 @@ message KeyState {
   bool rejected = 5;
 }
 message KeyStatesReply { repeated KeyState keys = 1; }
-
-message SparseVector {
-  repeated uint32 indices = 1;
-  repeated float values = 2;
-}
-message StoredPassage {
-  string id = 1;
-  repeated float dense = 2;
-  SparseVector sparse = 3;
-  string payload_json = 4;            // {"page_content": ..., "metadata": {...}}
-}
-message ImportPassagesRequest { repeated StoredPassage passages = 1; }
-message CacheRow {
-  string key = 1;
-  string value = 2;
-}
-message ImportCachesRequest {
-  repeated CacheRow page_texts = 1;
-  repeated CacheRow query_embeddings = 2;
-}
-message DocumentImportReply { int64 created = 1; }
 
 // ---------------------------------------------------------------- the library catalog
 message CatalogOwnerlessRequest {}
@@ -479,41 +441,7 @@ message CancelBatchReply {
   int64 cancelled = 1;
   optional string owner = 2;          // unset: no such batch
 }
-message CountQueuedRequest { optional string owner = 1; }
 message TasksWithStatusRequest { string status = 1; }
 message GiveLegacyRequest { string user_id = 1; }
 
-// Rows as they are in app.db, kept with their ids and timestamps.
-message CatalogDump {
-  repeated CatalogDocument documents = 1;
-  repeated RenameRow renames = 2;
-  repeated EditRecord edits = 3;
-  repeated UndoneEdit undone_edits = 4;
-  repeated CatalogBatch batches = 5;      // with their tasks
-  repeated StoredSession sessions = 6;
-}
-message RenameRow {
-  int64 id = 1;
-  string doc_id = 2;
-  string old_title = 3;
-  string new_title = 4;
-  string reason = 5;
-  string at = 6;
-}
-message StoredSession {
-  LibrarySession session = 1;
-  string created_at = 2;
-  string updated_at = 3;
-}
-message ImportCatalogRequest { CatalogDump dump = 1; }
-message CatalogCounts {
-  int64 documents = 1;
-  int64 renames = 2;
-  int64 edits = 3;
-  int64 undone_edits = 4;
-  int64 batches = 5;
-  int64 batch_tasks = 6;
-  int64 sessions = 7;
-}
-message ImportCatalogReply { CatalogCounts created = 1; }   // rows created now (rows already there are kept)
-message CountCatalogReply { CatalogCounts held = 1; }
+   // rows created now (rows already there are kept)

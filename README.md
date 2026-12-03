@@ -51,7 +51,7 @@ flowchart LR
 |---|---|---|---|
 | REST (HTTP/JSON, login cookie) | browser to orchestrator | sign-up and login, `POST /api/chat/stream` (`202`, the answer comes over the socket), conversations, document upload and actions, `/api/library/*`, health | `backend/api/routes/`, `backend/library/api.py` |
 | WebSocket `GET /api/ws` | orchestrator to browser | `system` `hello \| resync \| heartbeat \| pong`; `chat` `meta \| status \| step \| draft \| final \| error`; `queue` `task \| changed`; `library` `document` (the browser sends only `{"type":"ping"}`) | `backend/realtime/schema.py` |
-| gRPC (`agentic_rag.v1`, plus `grpc.health.v1`) | orchestrator to each service | User 13 RPCs, Conversation 10, Memory 10, Document 49 (ingest and read-pages stream progress); a deadline on every call, the request id as metadata | `protos/agentic_rag_proto/*.proto`, `backend/clients.py` |
+| gRPC (`agentic_rag.v1`, plus `grpc.health.v1`) | orchestrator to each service | User 16 RPCs, Conversation 11, Memory 6 (plus the event sink), Document 44 (ingest and read-pages stream progress); a deadline on every call, the request id as metadata | `protos/agentic_rag_proto/*.proto`, `backend/clients.py` |
 | SQL (SQLite, one file per service) | inside a service | User: `users`, `auth_tokens`, `embed_usage`, `api_usage`. Conversation: `conversations`, `messages`. Memory: `user_facts` (+ episodes in its own Qdrant folder). Document: `documents`, `renames`, `edits`, `undone_edits`, `batches`, `batch_tasks`, `sessions`, `page_text`, `query_embeddings` (+ passages in its own Qdrant folder) | `services/<name>/db.py` |
 
 A request costs one `ValidateToken` call to the User service at the door. Measured in one process on loopback
@@ -68,6 +68,7 @@ Across containers or machines the network's own latency is added to each call.
 ## Agent workflow
 
 ```
+
 START → router ─┬─ greeting (small talk) ──────────────────────────────────────────────► END
                 ├─ direct ──(knowledge gate refuses)──────────────► fallback
                 │     └──(gate passes)───────────────────────────► finalize ► END
@@ -183,7 +184,7 @@ Old vs current, from the benchmarks and the token log (details: [`docs/DOCUMENTA
 | `backend/tests/` | Unit tests (no API calls) |
 | `services/` | The four gRPC services (`user`, `conversation`, `memory`, `document`) and `common/` (server, config, logging, SQLite helper) |
 | `protos/`, `agentic_rag_proto/` | The `.proto` sources and the generated Python code |
-| `scripts/` | `run_all.py`, `gen_protos.py`, `grpc_healthcheck.py`, `grpc_overhead.py`, `logs.py`, the `migrate_*.py` scripts, `ci_test_coverage.py` |
+| `scripts/` | `run_all.py`, `gen_protos.py`, `grpc_healthcheck.py`, `grpc_overhead.py`, `logs.py`, `ci_test_coverage.py` |
 | `Dockerfile`, `docker-compose.yml` | One image, one compose file for the whole stack ([Docker](#docker)) |
 | `frontend/` | React app: pages, components, API client, chat store; `backend/web.py` serves its build in production |
 | `benchmark/` | Benchmark scripts, question sets, corpus, saved results |
@@ -197,6 +198,7 @@ What every file does: [`docs/DOCUMENTATION.md` §6](docs/DOCUMENTATION.md#6-proj
 `.env` in the project root:
 
 ```
+
 GROQ_API_KEY=...
 GEMINI_API_KEY=...
 # optional
@@ -241,8 +243,7 @@ users have documents here: a FULL backup needs the backend stopped; restoring a 
 Tests (no API calls; the PDF layout ones take a few minutes): `pip install -r requirements-dev.txt`, then
 `python -m pytest` from the project root.
 
-Model experiments (they call the APIs) live in `scripts/experiments/`; run them from the project root,
-e.g. `python -m scripts.experiments.test_gate`.
+The live care-first eval (it calls the APIs) is `python scripts/experiments/sensitive_eval.py`.
 
 > The embedded Qdrant store allows only one process at a time. `--reload` is fine, but don't run
 > several workers against the same `backend/vector_db/qdrant_data`. Set `QDRANT_URL` to use a Qdrant server instead.
@@ -364,7 +365,7 @@ The backend is an orchestrator that talks gRPC to four services (user, conversat
 |---|---|
 | `protos/agentic_rag_proto/` | The `.proto` sources |
 | `agentic_rag_proto/` | Generated Python code (committed; never edit by hand) |
-| `services/common/` | `config.py` (addresses, data dir), `server.py` (gRPC server with health and graceful shutdown), `sqlite_db.py` (one SQLite file per service) |
+| `services/common/` | `config.py` (addresses, data dir), `server.py` (gRPC server with health and graceful shutdown), `db.py` (each service's own database: SQLite, or Postgres when a URL is set) |
 | `services/user/` | The User service: `server.py` (gRPC), `db.py` (SQL and schema), `accounts.py` (password hashing, tokens), `__main__.py` |
 | `services/conversation/` | The Conversation service: `server.py` (gRPC), `db.py` (SQL, schema and the event outbox), `outbox.py` (relay that pushes events to subscribers), `__main__.py` |
 | `services/memory/` | The Memory service: `server.py` (gRPC, and the `EventSink` that receives events), `db.py` (facts SQL), `vectors.py` (episodes in its own Qdrant folder), `__main__.py` |
@@ -422,12 +423,9 @@ signed in: HTTP routes answer `503` and the socket closes with code `1013`; a re
 
 ```bash
 python -m services.user              # on its own; `python scripts/run_all.py` starts it first
-python scripts/migrate_users.py      # once, with the service running: copy accounts, logins and usage out of app.db
 ```
 
-`scripts/migrate_users.py` backs up `app.db`, copies users, logins, `embed_usage` and `api_usage` (ids and timestamps
-kept, so people stay signed in), verifies each, and can be repeated. It deletes nothing: the old tables stay in `app.db`,
-unused. Start the User service (and migrate) before the orchestrator is used again, or nobody can sign in.
+Start the User service before the orchestrator is used, or nobody can sign in.
 
 ### Conversation service (port 50062)
 
@@ -439,14 +437,9 @@ from the service and the document counts from the catalog.
 
 ```bash
 python -m services.conversation      # on its own; `python scripts/run_all.py` starts it before the orchestrator
-python scripts/migrate_conversations.py   # once, with the service running: copy the chats out of app.db
 ```
 
-`scripts/migrate_conversations.py` first backs up `app.db` (into `--dest`, default `D:\onboarding_tasks\backups`), then
-copies every conversation and message with its id and timestamps, then checks the counts per conversation and in
-total. Run it again any time: rows already there are skipped. It never deletes anything: the old `conversations` and
-`messages` tables stay in `app.db`, unused, and are listed at the end as left behind; drop them yourself once the
-chats look right in the app. Without the service running, the orchestrator cannot read or save chats.
+Without the service running, the orchestrator cannot read or save chats.
 
 The test suite starts this service in its own process thread (`conftest.py`, ephemeral port, temporary folder), so
 `pytest` needs nothing running.
@@ -462,13 +455,7 @@ result shapes. The account's Voyage budget (`VOYAGE_REQUESTS_PER_MINUTE`) is spl
 
 ```bash
 python -m services.memory            # on its own; `python scripts/run_all.py` starts it before the orchestrator
-python scripts/migrate_memory.py     # once, BACKEND STOPPED, service running: copy facts and episodes (with vectors)
 ```
-
-`scripts/migrate_memory.py` reads the orchestrator's embedded Qdrant folder directly (one process can open it, so the
-backend must be stopped), backs up `app.db` and that folder first, copies facts (and the older `user_memory` table if it
-was never converted) and episodes with their ids and vectors (nothing is embedded again), then checks that sending them
-again creates nothing. It deletes nothing: the old rows and collection stay where they were, unused.
 
 ### Document service, RAG half (port 50064)
 
@@ -492,43 +479,8 @@ catalog (unfinished files, queued tasks), and a stopped service shows as gRPC `U
 `python -m backend.scripts.backup` copies it with the other service databases.
 
 ```bash
-python scripts/migrate_library_catalog.py   # once, BACKEND STOPPED, Document service running: copy the catalog out of app.db
-```
-
-It backs up `app.db` (into `--dest`, default `D:\onboarding_tasks\backups`), sends every row with its id and timestamps, verifies
-the counts and can be repeated; it never touches `app.db`, which can be deleted by hand once the library has been seen working.
-Run `scripts/migrate_users.py`, `migrate_conversations.py` and `migrate_memory.py` first if an old `app.db` still has those tables.
-
-```bash
 python -m services.document            # on its own; `python scripts/run_all.py` starts it before the orchestrator
-python scripts/migrate_documents_rag.py   # once, BACKEND STOPPED, service running: copy the passages (with vectors) and caches
 ```
-
-## Migrating an older install
-
-Only for a database from before the services (the old `backend/data/app.db` and the orchestrator's embedded Qdrant
-folder). A new install needs none of this.
-
-> **Stop the backend and back up first.** Copy `backend/data/` somewhere safe before anything else (or run
-> `python -m backend.scripts.backup`). Every script also backs up what it reads into `--dest` (default
-> `D:\onboarding_tasks\backups`), copies without deleting anything, keeps ids and timestamps, verifies, and can be run
-> again. The old tables and folders stay where they were, unused; delete them by hand once the app has been seen working.
-
-Start the services with `python scripts/run_all.py` (the orchestrator it also starts must be stopped for steps 3 to 5,
-so stop it, or start only the services with `python -m services.<name>`). Run the scripts **in this order**; each needs
-the service it fills to be running:
-
-| # | Script | Needs running | Backend | What moves |
-|---|---|---|---|---|
-| 1 | `python scripts/migrate_users.py` | User service (50061) | stopped (the backup is consistent either way) | accounts, logins, usage counts. Do this first: nobody can sign in until it is done, and later steps give rows to these accounts |
-| 2 | `python scripts/migrate_conversations.py` | Conversation service (50062) | stopped | chats and messages |
-| 3 | `python scripts/migrate_memory.py` | Memory service (50063, with `VOYAGE_API_KEY`) | **must be stopped** (reads the orchestrator's Qdrant folder directly) | facts, and episodes with their vectors |
-| 4 | `python scripts/migrate_documents_rag.py` | Document service (50064) | **must be stopped** (same Qdrant folder) | passages with dense and sparse vectors, OCR and question-embedding caches |
-| 5 | `python scripts/migrate_library_catalog.py` | Document service (50064) | stopped | document rows, renames, edits and undo, the library chat's sessions and queued batches. The files stay in `LIBRARY_DATA_DIR` |
-
-Each script accepts `--source`, `--address` and `--dest`; steps 3 and 4 also take `--qdrant`. Exit code 0 means every
-check passed. Then start everything (`run_all.py` or `docker compose up -d`) and look at the Documents page and a
-chat.
 
 ## Logging
 
@@ -617,7 +569,7 @@ and `benchmark/corpus/claude_wiki.docx` are committed. `python benchmark/build_w
 | GET | `/api/stats` | Overview page metrics |
 | POST | `/api/library/documents/{id}/rename` | `{"title", "confirmed"?}`; `409` with `conflicts` when another document has the name |
 | POST | `/api/library/documents/{id}/undo`, `/redo` | `{"edit_id"?}`: refused (`409`) unless that edit is still the one to undo / redo |
-| GET | `/api/library/documents/{id}/file`, `/pdf`, `/preview` | download (`?inline=true` to view), as a PDF, text for the preview |
+| GET | `/api/library/documents/{id}/file`, `/pdf` | download (`?inline=true` to view), as a PDF |
 | GET / DELETE | `/api/library/queue`, `/api/library/batches/{id}` | queued tasks of the last hour; cancel a batch's waiting tasks |
 
 Tuning knobs (chunk size, `RETRIEVAL_K`, `VOYAGE_RELEVANCE_HIGH` / `VOYAGE_RELEVANCE_LOW`, `MAX_RETRIEVAL_ATTEMPTS`, models, …) live in

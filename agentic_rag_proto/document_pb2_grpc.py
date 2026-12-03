@@ -54,11 +54,6 @@ class DocumentServiceStub:
                 request_serializer=agentic__rag__proto_dot_document__pb2.RerankRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_document__pb2.RerankReply.FromString,
                 _registered_method=True)
-        self.GetDenseVectors = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/GetDenseVectors',
-                request_serializer=agentic__rag__proto_dot_document__pb2.GetDenseVectorsRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.GetDenseVectorsReply.FromString,
-                _registered_method=True)
         self.DeleteDocumentVectors = channel.unary_unary(
                 '/agentic_rag.v1.DocumentService/DeleteDocumentVectors',
                 request_serializer=agentic__rag__proto_dot_document__pb2.DocumentRef.SerializeToString,
@@ -78,16 +73,6 @@ class DocumentServiceStub:
                 '/agentic_rag.v1.DocumentService/KeyStates',
                 request_serializer=agentic__rag__proto_dot_document__pb2.KeyStatesRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_document__pb2.KeyStatesReply.FromString,
-                _registered_method=True)
-        self.ImportPassages = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/ImportPassages',
-                request_serializer=agentic__rag__proto_dot_document__pb2.ImportPassagesRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.DocumentImportReply.FromString,
-                _registered_method=True)
-        self.ImportCaches = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/ImportCaches',
-                request_serializer=agentic__rag__proto_dot_document__pb2.ImportCachesRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.DocumentImportReply.FromString,
                 _registered_method=True)
         self.AddCatalogDocument = channel.unary_unary(
                 '/agentic_rag.v1.DocumentService/AddCatalogDocument',
@@ -239,11 +224,6 @@ class DocumentServiceStub:
                 request_serializer=agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_document__pb2.OptionalTask.FromString,
                 _registered_method=True)
-        self.ClaimNextTask = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/ClaimNextTask',
-                request_serializer=agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.OptionalTask.FromString,
-                _registered_method=True)
         self.GetTask = channel.unary_unary(
                 '/agentic_rag.v1.DocumentService/GetTask',
                 request_serializer=agentic__rag__proto_dot_document__pb2.TaskRef.SerializeToString,
@@ -259,11 +239,6 @@ class DocumentServiceStub:
                 request_serializer=agentic__rag__proto_dot_document__pb2.BatchRef.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_document__pb2.CancelBatchReply.FromString,
                 _registered_method=True)
-        self.CountQueuedTasks = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/CountQueuedTasks',
-                request_serializer=agentic__rag__proto_dot_document__pb2.CountQueuedRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.CountReply.FromString,
-                _registered_method=True)
         self.TasksWithStatus = channel.unary_unary(
                 '/agentic_rag.v1.DocumentService/TasksWithStatus',
                 request_serializer=agentic__rag__proto_dot_document__pb2.TasksWithStatusRequest.SerializeToString,
@@ -278,16 +253,6 @@ class DocumentServiceStub:
                 '/agentic_rag.v1.DocumentService/GiveLegacyChatsAndBatchesTo',
                 request_serializer=agentic__rag__proto_dot_document__pb2.GiveLegacyRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_document__pb2.DeleteReply.FromString,
-                _registered_method=True)
-        self.ImportCatalog = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/ImportCatalog',
-                request_serializer=agentic__rag__proto_dot_document__pb2.ImportCatalogRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.ImportCatalogReply.FromString,
-                _registered_method=True)
-        self.CountCatalog = channel.unary_unary(
-                '/agentic_rag.v1.DocumentService/CountCatalog',
-                request_serializer=agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_document__pb2.CountCatalogReply.FromString,
                 _registered_method=True)
 
 
@@ -327,13 +292,6 @@ class DocumentServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def GetDenseVectors(self, request, context):
-        """Stored dense vectors of passages, in the order of the ids (empty vector: not found).
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def DeleteDocumentVectors(self, request, context):
         """Removes every passage of one document of one user.
         """
@@ -358,20 +316,6 @@ class DocumentServiceServicer:
     def KeyStates(self, request, context):
         """The state of the Gemini key pool (cooldowns, keys Google rejected, keys sharing a quota) for the admin page.
         """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ImportPassages(self, request, context):
-        """Idempotent bulk copy for scripts/migrate_documents_rag.py (and tests): passages keep their ids, vectors and payloads
-        (nothing is embedded again); the caches keep their keys. Rows already there are left as they are.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ImportCaches(self, request, context):
-        """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -572,13 +516,6 @@ class DocumentServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ClaimNextTask(self, request, context):
-        """Picks the next queued task and marks it running (started_at = now) in one transaction.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def GetTask(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -598,12 +535,6 @@ class DocumentServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def CountQueuedTasks(self, request, context):
-        """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def TasksWithStatus(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -617,19 +548,6 @@ class DocumentServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def GiveLegacyChatsAndBatchesTo(self, request, context):
-        """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ImportCatalog(self, request, context):
-        """Migration (scripts/migrate_library_catalog.py)
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def CountCatalog(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -658,11 +576,6 @@ def add_DocumentServiceServicer_to_server(servicer, server):
                     request_deserializer=agentic__rag__proto_dot_document__pb2.RerankRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_document__pb2.RerankReply.SerializeToString,
             ),
-            'GetDenseVectors': grpc.unary_unary_rpc_method_handler(
-                    servicer.GetDenseVectors,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.GetDenseVectorsRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.GetDenseVectorsReply.SerializeToString,
-            ),
             'DeleteDocumentVectors': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteDocumentVectors,
                     request_deserializer=agentic__rag__proto_dot_document__pb2.DocumentRef.FromString,
@@ -682,16 +595,6 @@ def add_DocumentServiceServicer_to_server(servicer, server):
                     servicer.KeyStates,
                     request_deserializer=agentic__rag__proto_dot_document__pb2.KeyStatesRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_document__pb2.KeyStatesReply.SerializeToString,
-            ),
-            'ImportPassages': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportPassages,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.ImportPassagesRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.DocumentImportReply.SerializeToString,
-            ),
-            'ImportCaches': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportCaches,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.ImportCachesRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.DocumentImportReply.SerializeToString,
             ),
             'AddCatalogDocument': grpc.unary_unary_rpc_method_handler(
                     servicer.AddCatalogDocument,
@@ -843,11 +746,6 @@ def add_DocumentServiceServicer_to_server(servicer, server):
                     request_deserializer=agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_document__pb2.OptionalTask.SerializeToString,
             ),
-            'ClaimNextTask': grpc.unary_unary_rpc_method_handler(
-                    servicer.ClaimNextTask,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.OptionalTask.SerializeToString,
-            ),
             'GetTask': grpc.unary_unary_rpc_method_handler(
                     servicer.GetTask,
                     request_deserializer=agentic__rag__proto_dot_document__pb2.TaskRef.FromString,
@@ -863,11 +761,6 @@ def add_DocumentServiceServicer_to_server(servicer, server):
                     request_deserializer=agentic__rag__proto_dot_document__pb2.BatchRef.FromString,
                     response_serializer=agentic__rag__proto_dot_document__pb2.CancelBatchReply.SerializeToString,
             ),
-            'CountQueuedTasks': grpc.unary_unary_rpc_method_handler(
-                    servicer.CountQueuedTasks,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.CountQueuedRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.CountReply.SerializeToString,
-            ),
             'TasksWithStatus': grpc.unary_unary_rpc_method_handler(
                     servicer.TasksWithStatus,
                     request_deserializer=agentic__rag__proto_dot_document__pb2.TasksWithStatusRequest.FromString,
@@ -882,16 +775,6 @@ def add_DocumentServiceServicer_to_server(servicer, server):
                     servicer.GiveLegacyChatsAndBatchesTo,
                     request_deserializer=agentic__rag__proto_dot_document__pb2.GiveLegacyRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_document__pb2.DeleteReply.SerializeToString,
-            ),
-            'ImportCatalog': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportCatalog,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.ImportCatalogRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.ImportCatalogReply.SerializeToString,
-            ),
-            'CountCatalog': grpc.unary_unary_rpc_method_handler(
-                    servicer.CountCatalog,
-                    request_deserializer=agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_document__pb2.CountCatalogReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1013,33 +896,6 @@ class DocumentService:
             _registered_method=True)
 
     @staticmethod
-    def GetDenseVectors(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/GetDenseVectors',
-            agentic__rag__proto_dot_document__pb2.GetDenseVectorsRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.GetDenseVectorsReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def DeleteDocumentVectors(request,
             target,
             options=(),
@@ -1137,60 +993,6 @@ class DocumentService:
             '/agentic_rag.v1.DocumentService/KeyStates',
             agentic__rag__proto_dot_document__pb2.KeyStatesRequest.SerializeToString,
             agentic__rag__proto_dot_document__pb2.KeyStatesReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ImportPassages(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/ImportPassages',
-            agentic__rag__proto_dot_document__pb2.ImportPassagesRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.DocumentImportReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ImportCaches(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/ImportCaches',
-            agentic__rag__proto_dot_document__pb2.ImportCachesRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.DocumentImportReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -2012,33 +1814,6 @@ class DocumentService:
             _registered_method=True)
 
     @staticmethod
-    def ClaimNextTask(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/ClaimNextTask',
-            agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.OptionalTask.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def GetTask(request,
             target,
             options=(),
@@ -2120,33 +1895,6 @@ class DocumentService:
             _registered_method=True)
 
     @staticmethod
-    def CountQueuedTasks(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/CountQueuedTasks',
-            agentic__rag__proto_dot_document__pb2.CountQueuedRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.CountReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def TasksWithStatus(request,
             target,
             options=(),
@@ -2217,60 +1965,6 @@ class DocumentService:
             '/agentic_rag.v1.DocumentService/GiveLegacyChatsAndBatchesTo',
             agentic__rag__proto_dot_document__pb2.GiveLegacyRequest.SerializeToString,
             agentic__rag__proto_dot_document__pb2.DeleteReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ImportCatalog(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/ImportCatalog',
-            agentic__rag__proto_dot_document__pb2.ImportCatalogRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.ImportCatalogReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def CountCatalog(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.DocumentService/CountCatalog',
-            agentic__rag__proto_dot_document__pb2.CatalogOwnerlessRequest.SerializeToString,
-            agentic__rag__proto_dot_document__pb2.CountCatalogReply.FromString,
             options,
             channel_credentials,
             insecure,

@@ -62,7 +62,6 @@ class Settings(BaseSettings):
     qdrant_api_key: str = ""
     qdrant_path: str = str(BACKEND_DIR / "vector_db" / "qdrant_data")
     # v2 stores a named dense vector plus a BM25 sparse vector per chunk (hybrid search).
-    # The original dense-only collection is left untouched; see backend/scripts/migrate_hybrid.py.
     collection_name: str = "agentic_rag_docs_v2"
 
     # --- Ingestion ---

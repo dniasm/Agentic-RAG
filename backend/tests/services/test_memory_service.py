@@ -1,15 +1,13 @@
 """The Memory service through its real gRPC server (in this process, its own database and Qdrant folder in a temporary
-folder, Voyage stubbed by the root conftest.py), the orchestrator's functions on top of it, and scripts/migrate_memory.py."""
-import importlib.util
+folder, Voyage stubbed by the root conftest.py), the orchestrator's functions on top of it."""
 import logging
-import sqlite3
-import sys
 import time
-from pathlib import Path
 
 import grpc
 import pytest
 
+from agentic_rag_proto import events_pb2 as events_pb
+from agentic_rag_proto import events_pb2_grpc as events_grpc
 from agentic_rag_proto import memory_pb2 as pb
 from agentic_rag_proto import memory_pb2_grpc as pb_grpc
 from backend.config.settings import settings
@@ -19,19 +17,7 @@ from services.memory import db as store
 from services.memory.server import build_service
 from services.memory.vectors import EpisodeStore
 
-ROOT = Path(__file__).resolve().parents[3]
 DIMS = settings.voyage_memory_dimensions
-
-
-def _load_migrate():
-    spec = importlib.util.spec_from_file_location("migrate_memory", ROOT / "scripts" / "migrate_memory.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module   # dataclasses look their module up here
-    spec.loader.exec_module(module)
-    return module
-
-
-migrate = _load_migrate()
 
 
 @pytest.fixture
@@ -149,14 +135,15 @@ def test_storing_the_same_text_twice_keeps_one_episode(stub):
     other_user = episode(stub, "u2", "same words")
     assert first == second != other_user
     assert len(search(stub, "u1", "same words")) == 1
-    assert stub.CountMemory(pb.CountMemoryRequest(), timeout=20).episodes == 2
 
 
-def test_a_conversations_episodes_are_deleted_for_that_person_only(stub):
+def test_a_conversations_episodes_are_deleted_for_that_person_only(running, stub):
     episode(stub, "u1", "alpha beta", conversation="c1")
     episode(stub, "u1", "gamma delta", conversation="c2")
     episode(stub, "u2", "alpha beta other", conversation="c1")
-    stub.DeleteConversationEpisodes(pb.DeleteConversationEpisodesRequest(user_id="u1", conversation_id="c1"), timeout=20)
+    with grpc.insecure_channel(running.address) as channel:   # deleting a chat reaches Memory only as this event
+        events_grpc.EventSinkStub(channel).Deliver(events_pb.Event(
+            id="e1", type="conversation.deleted", user_id="u1", conversation_id="c1", created_at=1), timeout=20)
     assert [h.text for h in search(stub, "u1", "alpha gamma")] == ["gamma delta"]
     assert len(search(stub, "u2", "alpha")) == 1
 
@@ -241,8 +228,6 @@ def test_orchestrator_functions_keep_their_dict_shapes():
     assert hit["id"] == point and hit["conversation_id"] == "conv-1" and hit["kind"] == "episodic"
     assert set(hit) == {"id", "text", "kind", "conversation_id", "updated_at", "score"}
     assert episodes.search_memories(uid, "  ") == []
-    episodes.delete_conversation_memories(uid, "conv-1")
-    assert episodes.search_memories(uid, "orchestrator memory split") == []
 
 
 def test_the_orchestrator_no_longer_opens_the_memory_collection():
@@ -251,96 +236,3 @@ def test_the_orchestrator_no_longer_opens_the_memory_collection():
     assert settings.voyage_memory_collection not in names
 
 
-# --------------------------------------------------------------------------------------------------------- migration
-def _vector(i):
-    return [1.0 if n == i else 0.0 for n in range(DIMS)]
-
-
-def make_source(tmp_path, with_old_memory=False):
-    """An app.db with facts and a Qdrant folder with a memory collection, as the orchestrator left them."""
-    from qdrant_client import QdrantClient, models
-    db = tmp_path / "app.db"
-    con = sqlite3.connect(db)
-    con.executescript("""
-        CREATE TABLE user_facts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, memory_key TEXT NOT NULL,
-            value TEXT NOT NULL COLLATE NOCASE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            UNIQUE(user_id, memory_key, value));
-        CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
-        INSERT INTO user_facts VALUES ('f1','u1','hobbies','trekking','2026-01-01','2026-01-02'),
-                                      ('f2','u1','hobbies','futsal','2026-01-03','2026-01-04'),
-                                      ('f3','u2','preferred_name','Bo','2026-01-05','2026-01-05');
-    """)
-    if with_old_memory:   # a database from before user_facts, never converted
-        con.executescript("""
-            CREATE TABLE user_memory (id TEXT PRIMARY KEY, user_id TEXT, memory_key TEXT, memory_value TEXT,
-                created_at TEXT, updated_at TEXT);
-            INSERT INTO user_memory VALUES ('m1','u3','pets','["cat","dog"]','t1','t2'), ('m2','u3','city','Pokhara','t1','t2');
-        """)
-    else:
-        con.execute("INSERT INTO migrations VALUES ('user_facts_v1', 't')")
-    con.commit()
-    con.close()
-    qdrant = tmp_path / "orch_qdrant"
-    client = QdrantClient(path=str(qdrant))
-    client.create_collection(settings.voyage_memory_collection,
-                             vectors_config=models.VectorParams(size=DIMS, distance=models.Distance.COSINE))
-    client.upsert(settings.voyage_memory_collection, points=[
-        models.PointStruct(id="00000000-0000-0000-0000-000000000001", vector=_vector(1),
-                           payload={"user_id": "u1", "text": "first episode", "kind": "episodic",
-                                    "conversation_id": "c1", "updated_at": "2026-02-01"}),
-        models.PointStruct(id="00000000-0000-0000-0000-000000000002", vector=_vector(2),
-                           payload={"user_id": "u2", "text": "second episode", "kind": "summary",
-                                    "conversation_id": None, "updated_at": "2026-02-02"})])
-    client.close()
-    return db, qdrant
-
-
-def test_migration_copies_facts_and_episodes_with_their_vectors_and_is_safe_to_repeat(running, stub, tmp_path):
-    db, qdrant = make_source(tmp_path)
-    backups = tmp_path / "backups"
-    report = migrate.migrate(db, qdrant, running.address, backup_dest=backups)
-    assert report.ok, report.checks
-    assert (report.facts, report.episodes, report.created) == (3, 2, {"facts": 3, "episodes": 2})
-    assert (report.backup / "app.db").is_file() and (report.backup / "qdrant_data").is_dir()
-    assert facts(stub, "u1") == {"hobbies": ["trekking", "futsal"]} and facts(stub, "u2") == {"preferred_name": ["Bo"]}
-    assert stub.CountMemory(pb.CountMemoryRequest(), timeout=20).episodes == 2
-    second = migrate.migrate(db, qdrant, running.address, backup_dest=None)
-    assert second.ok and second.created == {"facts": 0, "episodes": 0}
-    assert stub.CountMemory(pb.CountMemoryRequest(), timeout=20).facts == 3
-    # the sources are untouched
-    assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM user_facts").fetchone()[0] == 3
-
-
-def test_migrated_episodes_keep_their_vector_payload_and_are_searchable(running, tmp_path):
-    db, qdrant = make_source(tmp_path)
-    migrate.migrate(db, qdrant, running.address, backup_dest=None)
-    with grpc.insecure_channel(running.address) as channel:
-        found = pb_grpc.MemoryServiceStub(channel).SearchEpisodes(
-            pb.SearchEpisodesRequest(user_id="u1", query="first episode", limit=5), timeout=20).episodes
-    assert [e.text for e in found] == ["first episode"] and found[0].conversation_id == "c1"
-    assert found[0].updated_at == "2026-02-01"
-
-
-def test_migration_converts_the_older_user_memory_table_once(running, stub, tmp_path):
-    db, qdrant = make_source(tmp_path, with_old_memory=True)
-    report = migrate.migrate(db, qdrant, running.address, backup_dest=None)
-    assert report.ok and report.facts == 3 + 3
-    assert facts(stub, "u3") == {"pets": ["cat", "dog"], "city": ["Pokhara"]}
-    assert migrate.migrate(db, qdrant, running.address, backup_dest=None).created == {"facts": 0, "episodes": 0}
-
-
-def test_migration_refuses_what_it_cannot_use(running, tmp_path):
-    with pytest.raises(migrate.MigrationError, match="no database"):
-        migrate.migrate(tmp_path / "missing.db", tmp_path, running.address, backup_dest=None)
-    db, qdrant = make_source(tmp_path)
-    with pytest.raises(migrate.MigrationError, match="failed"):
-        migrate.migrate(db, qdrant, "localhost:1", backup_dest=None)
-
-
-def test_a_backup_never_overwrites_one(tmp_path):
-    db, qdrant = make_source(tmp_path)
-    from datetime import datetime
-    now = datetime(2026, 1, 2, 3, 4, 5)
-    migrate.backup_source(db, qdrant, tmp_path / "b", now)
-    with pytest.raises(migrate.MigrationError, match="exists already"):
-        migrate.backup_source(db, qdrant, tmp_path / "b", now)

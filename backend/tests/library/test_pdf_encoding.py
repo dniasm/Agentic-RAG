@@ -1,7 +1,6 @@
 """Fonts without a copy-text map (ToUnicode): their codes are read from /Encoding (backend/library/pdf_encoding.py),
 so an edit can write new letters in the document's own font instead of embedding a copy. A wrong map is caught by the
 glyph check on the saved page."""
-import io
 import os
 import logging
 import re

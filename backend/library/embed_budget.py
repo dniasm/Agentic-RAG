@@ -19,10 +19,11 @@ The day is Google's: Gemini's per-day quotas reset at midnight Pacific time (Ame
 saving), not at local midnight (config/gemini.provider_day).
 """
 from datetime import datetime
+from functools import partial
 
 from agentic_rag_proto import user_pb2 as pb
 from backend import usage_limits
-from backend.clients import get_clients
+from backend.clients import call_service
 from backend.config import gemini
 from backend.config.settings import settings
 
@@ -33,9 +34,7 @@ class EmbedBudgetExceeded(Exception):
     """Refused before embedding; the message says how many passages were needed and how many are left today."""
 
 
-def _call(rpc_name: str, request):
-    clients = get_clients()
-    return clients.call(getattr(clients.user, rpc_name), request)
+_call = partial(call_service, "user")   # one User service call by RPC name
 
 
 def used(user_id: str | None = None, day: str | None = None) -> int:

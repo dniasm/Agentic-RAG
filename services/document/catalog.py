@@ -320,16 +320,6 @@ def next_queued_task() -> dict | None:
     return _task(rows[0]) if rows else None
 
 
-def claim_next_task() -> dict | None:
-    """The next queued task, marked running with its start time, in one transaction (no two workers get the same)."""
-    with db.shared().tx() as c:
-        row = c.execute(_next_queued_sql()).fetchone()
-        if row is None:
-            return None
-        c.execute("UPDATE batch_tasks SET status = 'running', started_at = ? WHERE id = ?", (now(), row["id"]))
-        return _task(c.execute("SELECT * FROM batch_tasks WHERE id = ?", (row["id"],)).fetchone())
-
-
 def get_task(task_id: int) -> dict | None:
     rows = _read("SELECT * FROM batch_tasks WHERE id = ?", (task_id,))
     return _task(rows[0]) if rows else None
@@ -359,11 +349,6 @@ def cancel_batch(batch_id: str) -> tuple[int, str | None]:
     return n, (row["owner"] if row else None)
 
 
-def count_queued_tasks(owner: str | None = None) -> int:
-    return _read("SELECT COUNT(*) FROM batch_tasks t JOIN batches b ON b.id = t.batch_id "
-                 "WHERE t.status = 'queued' AND (CAST(? AS TEXT) IS NULL OR b.owner = ?)", (owner, owner))[0][0]
-
-
 def tasks_with_status(status: str) -> list[dict]:
     return [_task(r) for r in _read("SELECT * FROM batch_tasks WHERE status = ? ORDER BY id", (status,))]
 
@@ -378,29 +363,3 @@ def give_legacy_chats_and_batches_to(user_id: str) -> None:
         c.execute("UPDATE sessions SET owner = ? WHERE owner = ?", (user_id, OWNER))
         c.execute("UPDATE batches SET owner = ? WHERE owner = ?", (user_id, OWNER))
 
-
-# ---------------------------------------------------------------- migration
-def import_rows(tables: dict[str, list[dict]]) -> dict[str, int]:
-    """Copy rows from the orchestrator's app.db under their own ids; rows already here are kept (ON CONFLICT DO NOTHING).
-    Returns how many were created per table."""
-    made = {}
-    shared = db.shared()
-    with shared.tx() as c:
-        for table, rows in tables.items():
-            made[table] = 0
-            for row in rows:
-                cols = ", ".join(row)
-                marks = ", ".join("?" for _ in row)
-                made[table] += c.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks}) ON CONFLICT DO NOTHING",
-                                         tuple(row.values())).rowcount
-        if shared.postgres:   # rows came with their own ids: move the id counters past them
-            for table in ("renames", "edits", "batch_tasks"):
-                c.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
-                          f"(SELECT COALESCE(MAX(id), 0) + 1 FROM {table}), false)")
-    return made
-
-
-def counts() -> dict[str, int]:
-    with db.shared().tx() as c:
-        return {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                for t in ("documents", "renames", "edits", "undone_edits", "batches", "batch_tasks", "sessions")}

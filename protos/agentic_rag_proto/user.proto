@@ -47,7 +47,7 @@ service UserService {
   // Read only: per window, how many messages are counted and how old the oldest is (one account, or every account).
   rpc ChatUsage(ChatUsageRequest) returns (ChatUsageReply);
 
-  // Idempotent bulk copy for scripts/migrate_users.py (and tests): rows keep their ids and timestamps; ones already
+  // Idempotent bulk copy (tests and the benchmark make accounts with it): rows keep their ids and timestamps; ones already
   // there (same id, or for a user the same name without regard to case) are left as they are.
   rpc ImportUsers(ImportUsersRequest) returns (ImportUsersReply);
 }

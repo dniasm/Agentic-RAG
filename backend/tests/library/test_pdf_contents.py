@@ -4,9 +4,8 @@ references are only reported; it is all one edit and one undo."""
 import re
 
 import pymupdf
-import pytest
 
-from backend.library import editing, library, pdf_contents, pdf_edit
+from backend.library import editing, library, pdf_edit
 from backend.tests.library.test_pdf_edit import PARAGRAPH, justified, write
 
 MORE = "with many more words added to it " * 12

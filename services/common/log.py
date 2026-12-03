@@ -174,12 +174,6 @@ def setup_logging(service: str) -> None:
         logging.getLogger(__name__).warning("LOG_RETENTION_DAYS=%r is not a number; using 30", bad_retention)
 
 
-def add_filter(log_filter: logging.Filter) -> None:
-    """Put a filter on every handler set up by setup_logging (the backend adds its exact-key scrubber this way)."""
-    for handler in logging.getLogger().handlers:
-        handler.addFilter(log_filter)
-
-
 def set_request_id(value: str | None = None) -> str:
     """Start a trace (no argument) or continue one (pass the incoming ID)."""
     rid = value or uuid.uuid4().hex[:12]

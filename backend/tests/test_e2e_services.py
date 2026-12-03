@@ -77,13 +77,13 @@ def test_sign_up_upload_chat_and_log_out_through_the_four_services(clean_account
         assert (hello["channel"], hello["type"]) == ("system", "hello")
 
         # upload: the file is stored here, the Document service indexes it, progress comes over the socket
-        up = client.post("/api/library/documents/upload", files={"files": ("svm.txt", NOTE.encode(), "text/plain")})
+        up = client.post("/api/documents/upload", files={"file": ("svm.txt", NOTE.encode(), "text/plain")})
         assert up.status_code == 200, up.text
-        assert up.json()[0]["status"] == "queued", up.json()
-        doc_id = up.json()[0]["document"]["id"]
+        assert up.json()["status"] == "processing", up.json()
+        doc_id = up.json()["document"]["id"]
         events = _until(sock, lambda m: m["channel"] == "library" and m["data"].get("stage") == "indexed")
         assert all(e["data"]["doc_id"] == doc_id for e in events if e["channel"] == "library")
-        assert [d["id"] for d in client.get("/api/library/documents").json()] == [doc_id]
+        assert [d["id"] for d in client.get("/api/documents").json()] == [doc_id]
 
         # chat: 202 at once, the answer arrives over the socket and ends with final
         r = client.post("/api/chat/stream", json={"message": "what is a margin?", "turn_id": "turn-e2e-0001"})

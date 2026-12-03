@@ -64,26 +64,6 @@ class MemoryServiceStub:
                 request_serializer=agentic__rag__proto_dot_memory__pb2.SearchEpisodesRequest.SerializeToString,
                 response_deserializer=agentic__rag__proto_dot_memory__pb2.SearchEpisodesReply.FromString,
                 _registered_method=True)
-        self.DeleteConversationEpisodes = channel.unary_unary(
-                '/agentic_rag.v1.MemoryService/DeleteConversationEpisodes',
-                request_serializer=agentic__rag__proto_dot_memory__pb2.DeleteConversationEpisodesRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_memory__pb2.DeleteConversationEpisodesReply.FromString,
-                _registered_method=True)
-        self.ImportFacts = channel.unary_unary(
-                '/agentic_rag.v1.MemoryService/ImportFacts',
-                request_serializer=agentic__rag__proto_dot_memory__pb2.ImportFactsRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_memory__pb2.ImportReply.FromString,
-                _registered_method=True)
-        self.ImportEpisodes = channel.unary_unary(
-                '/agentic_rag.v1.MemoryService/ImportEpisodes',
-                request_serializer=agentic__rag__proto_dot_memory__pb2.ImportEpisodesRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_memory__pb2.ImportReply.FromString,
-                _registered_method=True)
-        self.CountMemory = channel.unary_unary(
-                '/agentic_rag.v1.MemoryService/CountMemory',
-                request_serializer=agentic__rag__proto_dot_memory__pb2.CountMemoryRequest.SerializeToString,
-                response_deserializer=agentic__rag__proto_dot_memory__pb2.CountMemoryReply.FromString,
-                _registered_method=True)
 
 
 class MemoryServiceServicer:
@@ -132,34 +112,6 @@ class MemoryServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def DeleteConversationEpisodes(self, request, context):
-        """Removes the episodes made in one conversation.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ImportFacts(self, request, context):
-        """Idempotent bulk copy for scripts/migrate_memory.py (and tests): facts keep their ids and timestamps, episodes keep
-        their ids, vectors and payloads (nothing is embedded again). Rows already there are left as they are.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ImportEpisodes(self, request, context):
-        """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def CountMemory(self, request, context):
-        """Counts, so a migration can check what the service holds.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
 
 def add_MemoryServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -192,26 +144,6 @@ def add_MemoryServiceServicer_to_server(servicer, server):
                     servicer.SearchEpisodes,
                     request_deserializer=agentic__rag__proto_dot_memory__pb2.SearchEpisodesRequest.FromString,
                     response_serializer=agentic__rag__proto_dot_memory__pb2.SearchEpisodesReply.SerializeToString,
-            ),
-            'DeleteConversationEpisodes': grpc.unary_unary_rpc_method_handler(
-                    servicer.DeleteConversationEpisodes,
-                    request_deserializer=agentic__rag__proto_dot_memory__pb2.DeleteConversationEpisodesRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_memory__pb2.DeleteConversationEpisodesReply.SerializeToString,
-            ),
-            'ImportFacts': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportFacts,
-                    request_deserializer=agentic__rag__proto_dot_memory__pb2.ImportFactsRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_memory__pb2.ImportReply.SerializeToString,
-            ),
-            'ImportEpisodes': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportEpisodes,
-                    request_deserializer=agentic__rag__proto_dot_memory__pb2.ImportEpisodesRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_memory__pb2.ImportReply.SerializeToString,
-            ),
-            'CountMemory': grpc.unary_unary_rpc_method_handler(
-                    servicer.CountMemory,
-                    request_deserializer=agentic__rag__proto_dot_memory__pb2.CountMemoryRequest.FromString,
-                    response_serializer=agentic__rag__proto_dot_memory__pb2.CountMemoryReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -376,114 +308,6 @@ class MemoryService:
             '/agentic_rag.v1.MemoryService/SearchEpisodes',
             agentic__rag__proto_dot_memory__pb2.SearchEpisodesRequest.SerializeToString,
             agentic__rag__proto_dot_memory__pb2.SearchEpisodesReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def DeleteConversationEpisodes(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.MemoryService/DeleteConversationEpisodes',
-            agentic__rag__proto_dot_memory__pb2.DeleteConversationEpisodesRequest.SerializeToString,
-            agentic__rag__proto_dot_memory__pb2.DeleteConversationEpisodesReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ImportFacts(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.MemoryService/ImportFacts',
-            agentic__rag__proto_dot_memory__pb2.ImportFactsRequest.SerializeToString,
-            agentic__rag__proto_dot_memory__pb2.ImportReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ImportEpisodes(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.MemoryService/ImportEpisodes',
-            agentic__rag__proto_dot_memory__pb2.ImportEpisodesRequest.SerializeToString,
-            agentic__rag__proto_dot_memory__pb2.ImportReply.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def CountMemory(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/agentic_rag.v1.MemoryService/CountMemory',
-            agentic__rag__proto_dot_memory__pb2.CountMemoryRequest.SerializeToString,
-            agentic__rag__proto_dot_memory__pb2.CountMemoryReply.FromString,
             options,
             channel_credentials,
             insecure,

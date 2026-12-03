@@ -12,7 +12,7 @@ from agentic_rag_proto import conversation_pb2 as pb
 from agentic_rag_proto import conversation_pb2_grpc as pb_grpc
 from services.common import config
 from services.common.log import audit
-from services.common.server import Service, serve
+from services.common.server import Service, run_blocking, serve
 from services.common.db import ServiceDB
 from services.conversation import db as store
 from services.conversation.outbox import EventRelay
@@ -62,13 +62,9 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
         self.relay = relay
 
     async def _run(self, context, fn, *args):
-        """Run a blocking store call off the event loop; NOT_FOUND and bad input become gRPC statuses."""
-        try:
-            return await asyncio.to_thread(fn, self.db, *args)
-        except store.NotFound:
-            await context.abort(grpc.StatusCode.NOT_FOUND, "not found")
-        except ValueError as e:   # includes json.JSONDecodeError
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e)[:200])
+        """A blocking store call on this service's database; NOT_FOUND and bad input become gRPC statuses."""
+        return await run_blocking(context, fn, self.db, *args,
+                                  errors=((store.NotFound, grpc.StatusCode.NOT_FOUND, "not found"),))
 
     async def CreateConversation(self, request, context):
         conv = await self._run(context, store.create_conversation, request.user_id, request.title)
@@ -125,14 +121,6 @@ class ConversationServicer(pb_grpc.ConversationServiceServicer):
 
     async def GetStats(self, request, context):
         return pb.Stats(**await self._run(context, store.user_stats, request.user_id))
-
-    async def ImportConversation(self, request, context):
-        c = request.conversation
-        conv = {"id": c.id, "user_id": c.user_id, "title": c.title, "created_at": c.created_at,
-                "updated_at": c.updated_at}
-        created, n = await self._run(context, store.import_conversation, conv, [_row(m) for m in request.messages])
-        return pb.ImportConversationReply(conversation_created=created, messages_created=n)
-
 
 def build_service(db: ServiceDB | None = None, subscribers: list[str] | None = None) -> Service:
     """The service ready to bind and start; tests pass a database in a temporary folder. `subscribers` are the

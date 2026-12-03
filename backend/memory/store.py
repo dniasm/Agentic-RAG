@@ -4,16 +4,15 @@ They live in the Memory service (services/memory/): it embeds the text with Voya
 Qdrant folder and creates the collection when it starts. These functions call it over gRPC (backend/clients.py) and
 return the same dicts the old in-process store did.
 """
+from functools import partial
 from typing import Any
 
 from agentic_rag_proto import memory_pb2 as pb
-from backend.clients import get_clients
+from backend.clients import call_service
 from backend.config.settings import settings
 
 
-def _call(rpc_name: str, request, timeout: float | None = None):
-    clients = get_clients()
-    return clients.call(getattr(clients.memory, rpc_name), request, timeout=timeout)
+_call = partial(call_service, "memory")   # one Memory service call by RPC name
 
 
 def _voyage_deadline(max_wait: float) -> float:
@@ -53,8 +52,3 @@ def search_memories(
             for e in _call("SearchEpisodes", request,
                            timeout=_voyage_deadline(settings.voyage_recall_max_wait)).episodes]
 
-
-def delete_conversation_memories(user_id: str, conversation_id: str) -> None:
-    """Delete the episodes made in one of the user's conversations."""
-    _call("DeleteConversationEpisodes",
-          pb.DeleteConversationEpisodesRequest(user_id=user_id, conversation_id=conversation_id))

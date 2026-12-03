@@ -5,7 +5,6 @@ tabs, replay after a reconnect, publishing from threads, the queue's and the ind
 """
 import asyncio
 import threading
-import time
 
 import pytest
 from fastapi import FastAPI

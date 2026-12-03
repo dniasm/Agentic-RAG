@@ -5,11 +5,12 @@ over gRPC (backend/clients.py) and return the same dicts the old SQL did, so eve
 documents part of user_stats is counted here, from the catalog (also the Document service's).
 """
 import json
+from functools import partial
 
 import grpc
 
 from agentic_rag_proto import conversation_pb2 as pb
-from backend.clients import get_clients
+from backend.clients import call_service
 from backend.library import catalog
 
 
@@ -17,9 +18,7 @@ from backend.library import catalog
 NO_REGENERATE_TOOL = "manage_documents"
 
 
-def _call(rpc_name: str, request):
-    clients = get_clients()
-    return clients.call(getattr(clients.conversation, rpc_name), request)
+_call = partial(call_service, "conversation")   # one Conversation service call by RPC name
 
 
 def _not_found(e: grpc.RpcError) -> bool:

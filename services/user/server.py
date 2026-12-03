@@ -4,7 +4,6 @@
 
 Passwords and tokens are never logged: the request log (services.common.server) records the method and the status only.
 """
-import asyncio
 import logging
 import time
 
@@ -13,7 +12,7 @@ import grpc
 from agentic_rag_proto import user_pb2 as pb
 from agentic_rag_proto import user_pb2_grpc as pb_grpc
 from services.common.log import audit
-from services.common.server import Service, serve
+from services.common.server import Service, run_blocking, serve
 from services.common.db import ServiceDB
 from services.user import accounts
 from services.user import db as store
@@ -37,15 +36,12 @@ class UserServicer(pb_grpc.UserServiceServicer):
         self.clock = clock   # wall-clock seconds; tests pass their own
 
     async def _run(self, context, fn, *args):
-        """Run a blocking store call off the event loop; bad input and a taken name become gRPC statuses."""
-        try:
-            return await asyncio.to_thread(fn, self.db, *args)
-        except store.UsernameTaken:
-            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "That username is taken.")
-        except store.BadLogin:
-            await context.abort(grpc.StatusCode.UNAUTHENTICATED, "Wrong username or password.")
-        except ValueError as e:
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e)[:200])
+        """A blocking store call on this service's database; bad input, a taken name and a wrong password become
+        gRPC statuses."""
+        return await run_blocking(context, fn, self.db, *args, errors=(
+            (store.UsernameTaken, grpc.StatusCode.ALREADY_EXISTS, "That username is taken."),
+            (store.BadLogin, grpc.StatusCode.UNAUTHENTICATED, "Wrong username or password."),
+        ))
 
     @staticmethod
     def _login(user: dict, token: str, first: bool = False) -> pb.LoginReply:

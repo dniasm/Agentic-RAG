@@ -8,10 +8,11 @@ embedding anything) and charges the passages the service says it really embedded
 import hashlib
 import json
 import logging
+from functools import partial
 from pathlib import Path
 
 from agentic_rag_proto import document_pb2 as pb
-from backend.clients import get_clients
+from backend.clients import call_service, get_clients
 from backend.config import gemini
 from backend.config.settings import settings
 
@@ -34,9 +35,7 @@ def available() -> bool:
     return settings.rerank_enabled and bool(settings.voyage_api_key)
 
 
-def _call(rpc_name: str, request, timeout: float | None = None):
-    clients = get_clients()
-    return clients.call(getattr(clients.document, rpc_name), request, timeout=timeout)
+_call = partial(call_service, "document")   # one Document service call by RPC name
 
 
 def rerank_deadline() -> float:
@@ -165,11 +164,6 @@ def rerank_texts(query: str, texts: list[str], priority: str = "rerank") -> list
     reply = _call("Rerank", pb.RerankRequest(query=query, items=[pb.RerankItem(content=t) for t in texts],
                                              priority=priority), timeout=rerank_deadline())
     return list(reply.relevance) if reply.reranked else None
-
-
-def dense_vectors(ids: list[str]) -> list[list[float] | None]:
-    reply = _call("GetDenseVectors", pb.GetDenseVectorsRequest(ids=ids))
-    return [list(v.values) or None for v in reply.vectors]
 
 
 # ---------------------------------------------------------------- the index

@@ -9,13 +9,15 @@ import json
 import logging
 import threading
 from datetime import datetime, timezone
+from functools import partial
 
 import grpc
 
 from agentic_rag_proto import document_pb2 as pb
-from backend.clients import get_clients
+from backend.clients import call_service
 from backend.library import config
 from backend.realtime.hub import hub
+from services.common.proto import optional
 
 log = logging.getLogger(__name__)
 
@@ -39,13 +41,7 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _call(rpc_name: str, request):
-    clients = get_clients()
-    return clients.call(getattr(clients.document, rpc_name), request)
-
-
-def _opt(message, name: str):
-    return getattr(message, name) if message.HasField(name) else None
+_call = partial(call_service, "document")   # one Document service call by RPC name
 
 
 def _json(value: dict | None) -> str | None:
@@ -54,10 +50,10 @@ def _json(value: dict | None) -> str | None:
 
 def _doc(m: pb.CatalogDocument) -> dict:
     return {"id": m.id, "title": m.title, "original_name": m.original_name, "file_name": m.file_name, "ext": m.ext,
-            "sha256": m.sha256, "original_sha256": _opt(m, "original_sha256"), "size_bytes": m.size_bytes,
-            "pages": _opt(m, "pages"), "chunks": _opt(m, "chunks"), "summary": m.summary,
+            "sha256": m.sha256, "original_sha256": optional(m, "original_sha256"), "size_bytes": m.size_bytes,
+            "pages": optional(m, "pages"), "chunks": optional(m, "chunks"), "summary": m.summary,
             "keywords": json.loads(m.keywords_json or "[]"), "owner": m.owner, "status": m.status,
-            "error": _opt(m, "error"), "created_at": m.created_at, "updated_at": m.updated_at}
+            "error": optional(m, "error"), "created_at": m.created_at, "updated_at": m.updated_at}
 
 
 def _optional_doc(reply: pb.OptionalCatalogDocument) -> dict | None:
@@ -231,7 +227,7 @@ def load_session(session_id: str) -> dict:
     s = _call("LoadLibrarySession", pb.LibrarySessionRef(session_id=session_id))
     return {"id": s.id, "turn": s.turn, "llm_messages": json.loads(s.llm_messages_json or "[]"),
             "display": json.loads(s.display_json or "[]"), "guard": json.loads(s.guard_json or "{}"),
-            "owner": _opt(s, "owner")}
+            "owner": optional(s, "owner")}
 
 
 def save_session(session: dict) -> None:
@@ -243,12 +239,12 @@ def save_session(session: dict) -> None:
 
 # ---------------------------------------------------------------- batches
 def _task(t: pb.CatalogTask) -> dict:
-    payload, checkpoint = _opt(t, "payload_json"), _opt(t, "checkpoint_json")
+    payload, checkpoint = optional(t, "payload_json"), optional(t, "checkpoint_json")
     return {"id": t.id, "batch_id": t.batch_id, "position": t.position, "instruction": t.instruction,
             "payload": json.loads(payload) if payload else None,
             "checkpoint": json.loads(checkpoint) if checkpoint else None, "status": t.status, "reply": t.reply,
             "actions": json.loads(t.actions_json or "[]"), "tokens": t.tokens,
-            "started_at": _opt(t, "started_at"), "finished_at": _opt(t, "finished_at")}
+            "started_at": optional(t, "started_at"), "finished_at": optional(t, "finished_at")}
 
 
 def _batch(b: pb.CatalogBatch) -> dict:
@@ -329,10 +325,6 @@ def cancel_batch(batch_id: str) -> int:
     if reply.HasField("owner"):
         hub.publish(reply.owner, "queue", "changed", {})
     return reply.cancelled
-
-
-def count_queued_tasks(owner: str | None = None) -> int:
-    return _call("CountQueuedTasks", pb.CountQueuedRequest(owner=owner)).count
 
 
 def tasks_with_status(status: str) -> list[dict]:

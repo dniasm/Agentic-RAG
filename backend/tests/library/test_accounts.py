@@ -46,7 +46,7 @@ def test_the_first_account_takes_the_existing_library(library_docs, signed_in):
     assert all((config.LIBRARY_DIR / d["file_name"]).exists() for d in docs)
     hits = retrieval.retrieve(["maximum margin hyperplane"], user["id"], k=3, min_score=0.0)
     assert hits and hits[0]["doc_id"] == library_docs["svm.txt"]["id"]                 # their chunks are theirs now
-    assert len(signed_in.get("/api/library/documents").json()) == 4
+    assert len(signed_in.get("/api/documents").json()) == 4
 
 
 def test_later_sign_ups_need_the_invite_code(library_docs, signed_in, invite):
@@ -92,12 +92,12 @@ def test_passwords_and_logins_are_never_stored_as_given(signed_in, user_db):
 
 def test_log_in_log_out_and_wrong_passwords(signed_in):
     c = browser()
-    assert c.get("/api/library/documents").status_code == 401
+    assert c.get("/api/documents").status_code == 401
     assert c.post("/api/auth/login", json={"username": "tester", "password": "nope nope"}).status_code == 401
     assert c.post("/api/auth/login", json={"username": "Tester", "password": "correct horse"}).status_code == 200
-    assert c.get("/api/library/documents").status_code == 200
+    assert c.get("/api/documents").status_code == 200
     c.post("/api/auth/logout")
-    assert c.get("/api/library/documents").status_code == 401
+    assert c.get("/api/documents").status_code == 401
 
 
 def test_repeated_wrong_passwords_are_throttled(signed_in):
@@ -110,7 +110,7 @@ def test_repeated_wrong_passwords_are_throttled(signed_in):
 
 def test_every_page_api_needs_a_login():
     c = browser()
-    for path in ("/api/library/documents", "/api/library/queue", "/api/library/limits", "/api/library/documents/x/file"):
+    for path in ("/api/documents", "/api/library/queue", "/api/library/documents/x/file"):
         assert c.get(path).status_code == 401, path
     assert c.post("/api/library/documents/x/rename", json={"title": "y"}).status_code == 401
 
@@ -119,12 +119,12 @@ def test_every_page_api_needs_a_login():
 def test_the_api_shows_and_serves_only_your_own_documents(two_users):
     tester, mallory_browser, _, mallory = two_users
     theirs = catalog.list_documents(owner=mallory["id"])[0]
-    assert theirs["id"] not in {d["id"] for d in tester.get("/api/library/documents").json()}
+    assert theirs["id"] not in {d["id"] for d in tester.get("/api/documents").json()}
     for path in (f"/api/library/documents/{theirs['id']}/file", f"/api/library/documents/{theirs['id']}/pdf"):
         assert tester.get(path).status_code == 404
-    assert tester.delete(f"/api/library/documents/{theirs['id']}").status_code == 404
+    assert tester.delete(f"/api/documents/{theirs['id']}").status_code == 404
     assert catalog.get_document(theirs["id"]) is not None
-    assert [d["title"] for d in mallory_browser.get("/api/library/documents").json()] == [theirs["title"]]
+    assert [d["title"] for d in mallory_browser.get("/api/documents").json()] == [theirs["title"]]
 
 
 def test_the_agent_cannot_find_or_change_another_users_document(two_users):
@@ -161,7 +161,6 @@ def test_queues_are_private(two_users):
     assert mallory_browser.get("/api/library/queue").json()["batches"] == []
     assert mallory_browser.delete(f"/api/library/batches/{mine['id']}").status_code == 404
     assert [b["id"] for b in tester_browser.get("/api/library/queue").json()["batches"]] == [mine["id"]]
-    assert mallory_browser.get("/api/library/limits").json()["queued"] == 0
     catalog.cancel_batch(mine["id"])
 
 
@@ -169,8 +168,8 @@ def test_the_same_file_uploaded_by_two_users_is_two_documents(two_users):
     tester_browser, mallory_browser, tester, mallory = two_users
     svm = catalog.list_documents(owner=tester["id"])[-1]
     data = (config.LIBRARY_DIR / svm["file_name"]).read_bytes()
-    r = mallory_browser.post("/api/library/documents/upload", files={"files": ("svm.txt", data)}).json()[0]
-    assert r["status"] == "queued" and r["document"]["id"] != svm["id"]   # not "already in the library": not hers
+    r = mallory_browser.post("/api/documents/upload", files={"file": ("svm.txt", data)}).json()
+    assert r["status"] == "processing" and r["document"]["id"] != svm["id"]   # not "already in the library": not hers
 
 
 # ---------------------------------------------------------------- one login for the whole app (stage 4)
@@ -210,7 +209,7 @@ def test_one_user_cannot_read_anothers_chats_or_documents(two_users):
     their_doc = catalog.list_documents(owner=mallory["id"])[0]
     assert all(d["id"] != their_doc["id"] for d in tester.get("/api/documents").json())
     assert tester.delete(f"/api/documents/{their_doc['id']}").status_code == 404
-    assert tester.get(f"/api/library/documents/{their_doc['id']}/preview").status_code == 404
+    assert tester.get(f"/api/library/documents/{their_doc['id']}/text").status_code == 404
 
 
 def test_wrong_passwords_lock_a_name_only_for_the_guessing_address(signed_in):

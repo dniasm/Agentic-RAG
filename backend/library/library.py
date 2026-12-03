@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from backend.library import catalog, config, limits, naming, storage, titles
+from backend.library import catalog, config, naming, storage, titles
 from backend.library.logs import event
 from backend.realtime.hub import hub
 from services.common.log import in_context

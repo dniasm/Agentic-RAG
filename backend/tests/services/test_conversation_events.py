@@ -268,14 +268,10 @@ def test_conversation_service_pushes_a_delete_to_memory_through_its_own_server(d
 
 
 # --------------------------------------------------------------------------------------------------- the REST route
-def test_deleting_through_the_rest_route_removes_the_episodes_without_the_orchestrator_calling_memory(monkeypatch):
+def test_deleting_through_the_rest_route_removes_the_episodes_by_event():
+    """The orchestrator has no call that deletes episodes: the Conversation service's event is the only way."""
     from backend.memory import store as orchestrator_memory
     from backend.models import database as odb
-
-    def never(*_a, **_k):
-        raise AssertionError("the orchestrator must not call the Memory service to delete a conversation")
-    monkeypatch.setattr(orchestrator_memory, "delete_conversation_memories", never)
-    monkeypatch.setattr(chat, "delete_conversation_memories", never, raising=False)
 
     user = odb.create_user("event_route_user", "x")
     conv = odb.create_conversation(user["id"], "to delete")
