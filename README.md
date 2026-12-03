@@ -587,7 +587,7 @@ see each script's docstring.
 Run the retrieval ones with the backend **stopped**; the routing, gate and memory ones don't use Qdrant.
 
 PDFs are git-ignored (third-party documents), so the benchmark's PDF inputs are not in the repo.
-Place these files in the project root before running it:
+Place these files in `benchmark/corpus/` before running it:
 
 | File | Document |
 |---|---|
@@ -599,7 +599,7 @@ Place these files in the project root before running it:
 | `9789240061262-eng.pdf` | WHO primary health care report on Nepal (ISBN 978-92-4-006126-2) |
 
 The Wikipedia articles (`benchmark/corpus/wikipedia/*.md`, CC BY-SA 4.0, source URL inside each file)
-and `claude_wiki.docx` are committed. `python benchmark/build_wiki_corpus.py` re-fetches the articles.
+and `benchmark/corpus/claude_wiki.docx` are committed. `python benchmark/build_wiki_corpus.py` re-fetches the articles.
 
 ## API
 
