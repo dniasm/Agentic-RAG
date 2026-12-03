@@ -357,9 +357,11 @@ Most backend folders contain an empty `__init__.py`; it only lets Python import 
 |---|---|
 | `dependencies.py` | `get_current_user`: reads the login cookie on each request and returns the user, or a 401. |
 | `routes/auth.py` | `GET /auth/state`, `POST /auth/signup`, `/auth/login`, `/auth/logout`, `GET /auth/me`, on `backend/library/auth.py`. |
-| `routes/chat.py` | `POST /chat` and `POST /chat/stream` (starts the answer, `202`; its events go to the WebSocket): loads history, facts, past-conversation summaries and document names, runs the agent in its own thread, saves the answer, and queues memory work and token logging in the background. Document requests go to the `manage` node (the document agent). Also lists, renames and deletes conversations, lists the documents a conversation changed and its queued tasks, and serves `/stats`. |
+| `routes/chat.py` | `POST /chat` and `POST /chat/stream` (starts the answer, `202`; its events go to the WebSocket): loads history, facts, past-conversation summaries and document names, runs the agent in its own thread, saves the answer, and queues memory work and token logging in the background. Document requests go to the `manage` node (the document agent). Also lists, renames and deletes conversations, lists the documents a conversation changed and its queued tasks, and serves `/stats`. Edit a message, regenerate a reply, and switch between an exchange's versions. |
 | `routes/documents.py` | Lists (with the edit Undo and Redo apply to), uploads (size check, dedup by hash; indexing on the library's queue) and deletes documents. |
-| `routes/health.py` | `GET /health`: reports the configured models and web-search providers. |
+| `routes/health.py` | `GET /health`: reports the configured models and web-search providers; `/health/services`: each gRPC service's state; `/health/version`: the running code (signed-in only). |
+| `routes/usage.py` | `GET /usage/me`: your own chat-message and indexing limits, for the Overview page. |
+| `routes/ws.py` | `GET /api/ws`, the WebSocket (§15), and `POST /ws/ticket` for opening it where the login cookie can't reach. |
 
 #### `backend/library/` — the document library (§22)
 
@@ -1110,6 +1112,10 @@ need the login cookie. Errors have the shape `{"detail": "message"}` (a rename's
 | Method & path | Body | Response |
 |---|---|---|
 | `GET /health` | — | `{"status": "healthy", "llm", "embeddings", "web_search": "tavily → duckduckgo → wikipedia"}` |
+| `GET /health/services` | — | Public, always `200`: `{all_up, checked_at, services: [...]}`, each gRPC service's `grpc.health.v1` answer; `all_up` is what a container check or CI waits for |
+| `GET /health/version` | — | Signed-in users only: `{commit, backend_changed, started_at, frontend_built_at}`, the code this backend started with (`backend/version.py`), so a stale process can be told apart from a fresh one |
+| `GET /usage/me` | — | Your own limits for the Overview page, `no-store`: `{unlimited, chat: [{seconds, allowed, used, left, resets_in_seconds, daily}], indexing: {allowed, used, left, day, resets_at, site_limited?}}` (`indexing` is `null` when its numbers are unavailable) |
+| `POST /ws/ticket` | — | `{ticket, expires_in}`: a single-use ticket (60 s, bound to this login) to open `/api/ws?ticket=` where the login cookie can't reach the socket's host (Vercel in front of Render) |
 | `GET /auth/state` | — | Signed in or not, and whether a sign-up is open (`first`, `invite`, `closed`) |
 | `POST /auth/signup` | `{"username", "password", "invite"?}` | the user, and the login cookie set |
 | `POST /auth/login` | `{"username", "password"}` | the user, and the login cookie set — `429` while throttled |
@@ -1122,7 +1128,10 @@ need the login cookie. Errors have the shape `{"detail": "message"}` (a rename's
 | `POST /chat` | `{"message", "conversation_id"?}` | `ChatResponse` (below) |
 | `POST /chat/stream` | `{"message", "conversation_id"?, "turn_id"?}` | `202 {conversation_id, title, turn_id}`; events on the WebSocket (below) |
 | `GET /conversations` | — | `[{id, title, created_at, updated_at}]` |
-| `GET /conversations/{id}/messages` | — | `[{id, role, content, tool, meta, created_at}]` oldest first |
+| `GET /conversations/{id}/messages` | — | `[{id, role, content, tool, meta, created_at, version_count, active_version, edited, regenerated, regenerable}]` oldest first |
+| `POST /conversations/{id}/messages/{uid}/edit` | `{"message", "turn_id"?}` | `202 {conversation_id, turn_id, user_message_id, assistant_message_id}`: your message `uid` gets the new text and a new reply, streamed on the WebSocket like `/chat/stream`; the old text and reply stay as the previous version. The agent sees only the conversation before this exchange — `400` empty or too long, `404`, `409` still answering, `429` over the message allowance |
+| `POST /conversations/{id}/messages/{uid}/regenerate` | `{"turn_id"?}` | `202` as above: a new version of the reply to your message `uid` — `400` when that reply carried out a library action (edit the message instead) |
+| `PUT /conversations/{id}/messages/{uid}/version` | `{"version"}` (1-based) | `{user_message, assistant_message}`: shows that version of the exchange — `400` no such version, `404`, `409` still answering |
 | `PATCH /conversations/{id}` | `{"title"}` (1–60 characters) | the conversation; `updated_at` unchanged, so it keeps its place in the list — `404`, `422` |
 | `DELETE /conversations/{id}` | — | `204` (messages and remembered episodes removed) |
 | `GET /conversations/{id}/documents` | — | Documents this conversation changed, newest first, with `latest_edit_id` / `redo_edit_id` |
