@@ -13,8 +13,8 @@
   * Headers. nosniff (an uploaded file is never run as something else), Referrer-Policy same-origin, no framing,
     and HSTS on the public name (browsers then refuse plain HTTP for it for a year).
 
-The login cookie's Secure flag comes from secure_cookie(): always on for the public name, off only for local
-addresses (plain-HTTP development). The page's Content-Security-Policy is set where the page is served (web.py).
+The login cookie's Secure flag is the COOKIE_SECURE setting (on by default), never inferred from the Host header,
+which a proxy may pass through from the client. The page's Content-Security-Policy is set where the page is served (web.py).
 """
 import ipaddress
 from urllib.parse import urlsplit
@@ -82,12 +82,6 @@ def same_site(source: str, host: str) -> bool:
     # a page on this machine or the home network (the Vite dev server) only for a request that came in locally too:
     # its proxy sends Host 127.0.0.1:8000. On the public name, a LAN page (a router's admin page) is another site.
     return is_local(parts.netloc) and is_local(host)
-
-
-def secure_cookie(host: str) -> bool:
-    """The login cookie's Secure flag: on everywhere but local addresses (plain-HTTP development). A visitor who
-    sends a local Host header through the tunnel only changes the flag on their own cookie."""
-    return not is_local(host)
 
 
 class SecurityMiddleware:

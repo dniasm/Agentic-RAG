@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.api.dependencies import get_current_user
-from backend import security
+from backend.config.settings import settings
 from backend.library import auth
 from backend.models.schemas import UserOut
 from backend.realtime.hub import hub
@@ -30,9 +30,9 @@ def _address(request: Request) -> str:
 
 def _signed_in(request: Request, user: dict, token: str) -> JSONResponse:
     response = JSONResponse({"user": auth.public(user)})
-    # Secure (HTTPS only) everywhere but local addresses: plain-HTTP development (backend/security.py)
+    # Secure (HTTPS only) unless COOKIE_SECURE=false (plain-HTTP development over a LAN IP)
     response.set_cookie(auth.COOKIE, token, max_age=auth.LOGIN_DAYS * 86400, path="/", httponly=True,
-                        samesite="lax", secure=security.secure_cookie(request.headers.get("host", "")))
+                        samesite="lax", secure=settings.cookie_secure)
     return response
 
 
@@ -70,7 +70,7 @@ def log_out(request: Request):
         hub.close_session(user["id"], token)
     response = JSONResponse({"ok": True})
     response.delete_cookie(auth.COOKIE, path="/", httponly=True, samesite="lax",
-                           secure=security.secure_cookie(request.headers.get("host", "")))
+                           secure=settings.cookie_secure)
     return response
 
 

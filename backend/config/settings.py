@@ -161,6 +161,10 @@ class Settings(BaseSettings):
     # "laptop.tailnet.ts.net" or "*.ts.net"; any other Host header is refused.
     allowed_hosts: str = "*.ts.net"
     api_docs: bool = False   # /docs, /redoc and /openapi.json: development only
+    # The login cookie's Secure flag (HTTPS only). On unless turned off for plain-HTTP development over a LAN IP
+    # (browsers already accept Secure cookies on http://localhost). Not inferred from the Host header, which a proxy
+    # may pass through from the client.
+    cookie_secure: bool = True
     # Chat messages per account (backend/chat_limits.py; 0 turns a window off). The model quota is shared: Groq allows
     # about 200k tokens a day per key for the 120B, about 800k with four keys, and a message costs about 4.3k tokens,
     # so about 185 messages a day for everyone; a day's cap of 60 keeps one account to a third of that.
