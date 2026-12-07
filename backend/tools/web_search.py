@@ -22,6 +22,7 @@ from lxml import html as lxml_html
 from backend.config.llm import invoke_answer
 from backend.config.settings import settings
 from backend.tools import FORMAT_RULES, clean_answer, history_to_messages, today
+from backend.tools import safe_fetch
 from services.common.log import in_context
 
 log = logging.getLogger(__name__)
@@ -210,21 +211,14 @@ def _unwrap_ddg(href: str) -> str:
 def _fetch_text(url: str) -> str:
     """Fetch readable HTML text from a search result."""
     try:
-        response = httpx.get(
-            url,
-            headers=_HEADERS,
-            timeout=8,
-            follow_redirects=True,
-        )
+        # the address comes from a search result: safe_fetch refuses private and local addresses on every
+        # redirect and caps the body
+        _, content = safe_fetch.fetch(url, headers=_HEADERS, timeout=8, content_types=("html",))
 
-        response.raise_for_status()
-
-        content_type = response.headers.get("content-type", "").lower()
-
-        if "html" not in content_type:
+        if not content:
             return ""
 
-        tree = lxml_html.fromstring(response.content)
+        tree = lxml_html.fromstring(content)
 
         for node in tree.xpath(
             "//script|//style|//nav|//footer|//header|"
