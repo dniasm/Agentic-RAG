@@ -81,12 +81,16 @@ def test_api_docs_are_off_unless_asked_for(client, monkeypatch):
     assert client.get("/docs", headers={"host": "localhost"}).status_code == 200
 
 
-def test_the_login_cookie_is_secure_on_the_public_name(library_docs_free_signup):
-    r = library_docs_free_signup(PUBLIC)
-    assert r.status_code == 200, r.text
-    cookie = r.headers["set-cookie"].lower()
-    assert "; secure" in cookie and "httponly" in cookie and "samesite=lax" in cookie
-    r = library_docs_free_signup("http://localhost:8000")          # plain-HTTP development
+def test_the_login_cookie_is_secure_unless_the_setting_turns_it_off(library_docs_free_signup, monkeypatch):
+    monkeypatch.setattr(settings, "cookie_secure", True)
+    # the Host header doesn't decide: a proxy may pass a local-looking one through from the client
+    for base in (PUBLIC, "http://localhost:8000", "http://192.168.1.87:8000"):
+        r = library_docs_free_signup(base)
+        assert r.status_code == 200, r.text
+        cookie = r.headers["set-cookie"].lower()
+        assert "; secure" in cookie and "httponly" in cookie and "samesite=lax" in cookie, base
+    monkeypatch.setattr(settings, "cookie_secure", False)          # COOKIE_SECURE=false: plain-HTTP development
+    r = library_docs_free_signup("http://localhost:8000")
     assert r.status_code == 200, r.text
     assert "; secure" not in r.headers["set-cookie"].lower()
 

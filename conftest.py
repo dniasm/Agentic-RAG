@@ -14,6 +14,7 @@ os.environ.update({
     "LIBRARY_DATA_DIR": os.path.join(TEST_DATA, "library-data"),
     "LOG_DIR": os.path.join(TEST_DATA, "logs"),   # importing backend.app starts the log files: never in the repo's logs/
     "SERVICES_DATA_DIR": os.path.join(TEST_DATA, "services"),   # each service's own SQLite file
+    "COOKIE_SECURE": "false",   # the test client talks plain HTTP to http://testserver; test_security turns it on
 })
 
 # The Memory service never calls Voyage in tests: the shared Voyage client is a stand-in that embeds words into a
