@@ -15,7 +15,7 @@ from typing import Any
 import grpc
 from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 
-from services.common import config
+from services.common import auth, config
 from services.common.log import REQUEST_ID_HEADER, set_request_id, setup_logging, valid_request_id
 
 log = logging.getLogger(__name__)
@@ -101,7 +101,8 @@ class RequestIdInterceptor(grpc.aio.ServerInterceptor):
 class Service:
     def __init__(self, name: str):
         self.name = name
-        self.server = grpc.aio.server(interceptors=[RequestIdInterceptor()])
+        # the token check first: a refused call never reaches the servicer (services/common/auth.py)
+        self.server = grpc.aio.server(interceptors=[auth.TokenServerInterceptor(), RequestIdInterceptor()])
         self._health = health.aio.HealthServicer()
         health_pb2_grpc.add_HealthServicer_to_server(self._health, self.server)
         self._grpc_names: list[str] = [""]  # "" is the whole-server health entry
@@ -125,6 +126,7 @@ class Service:
         self._closers.append(closer)
 
     def bind(self, address: str) -> int:
+        auth.check_can_listen(address)
         self.port = self.server.add_insecure_port(address)
         if self.port == 0:
             raise RuntimeError(f"{self.name}: could not bind {address}")

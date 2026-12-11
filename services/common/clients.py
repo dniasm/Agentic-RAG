@@ -8,12 +8,16 @@ to the Memory service) use the same pieces, so the request id follows the work a
 """
 import grpc
 
+from services.common import auth
 from services.common.log import REQUEST_ID_HEADER, get_request_id
 
 
 def open_channel(address: str) -> grpc.Channel:
-    """A sync channel; it connects lazily, so no service needs to be running yet."""
-    return grpc.insecure_channel(address)
+    """A sync channel; it connects lazily, so no service needs to be running yet. Every call on it carries the
+    service token when one is set (services/common/auth.py)."""
+    channel = grpc.insecure_channel(address)
+    value = auth.token()
+    return grpc.intercept_channel(channel, auth.TokenClientInterceptor(value)) if value else channel
 
 
 def with_request_id(metadata: tuple | None = None) -> tuple | None:

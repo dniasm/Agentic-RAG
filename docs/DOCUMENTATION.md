@@ -281,6 +281,7 @@ overridden by an environment variable / `.env` entry with the same name (case-in
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Other origins allowed to call the API (also trusted by the cross-site check). Empty in production: the app is served from the API's own origin. |
 | `ALLOWED_HOSTS` | `*.ts.net` | Host names the site answers to besides local addresses; any other `Host` is refused (400). In production, the exact public name. |
 | `API_DOCS` | `False` | `/docs`, `/redoc` and `/openapi.json`; development only. |
+| `SERVICE_TOKEN` | *(empty)* | Shared secret on every gRPC call between the orchestrator and the services. Required to listen on anything but localhost (Docker Compose, another host); any long random string, the same for every process. |
 | `COOKIE_SECURE` | `True` | The login cookie's Secure flag (HTTPS only). Set `false` only for plain-HTTP development over a LAN IP; browsers already accept Secure cookies on `http://localhost`. Never inferred from the `Host` header. |
 | `EMBED_PER_USER_DAY` / `EMBED_PER_KEY_DAY` / `EMBED_SITE_PER_DAY` / `EMBED_INDEX_SHARE` | `800` / `1000` / unset / `0.8` | Passages each account may have indexed a day; requests per Gemini key a day; and the share of the site's day indexing may use (the rest is kept for questions). The site's day is what the keys have left: per key, `EMBED_PER_KEY_DAY` minus our count of its requests today, and nothing once Google has refused it for the day. So four independent keys give 4,000 and keys that share a project shrink it by themselves. `EMBED_SITE_PER_DAY`, if set, is a fixed total instead (`0`: no limit). Days are Gemini's: midnight Pacific, as Google documents it (not yet confirmed against the live quota page); counts kept in `app.db`. Undo and redo are held only to the site's whole day. |
 | `CHAT_LIMIT_WINDOW_SECONDS` / `CHAT_LIMIT_PER_WINDOW` / `CHAT_LIMIT_PER_DAY` | `300` / `15` / `60` | Chat messages per account (0 turns a window off); over one, the chat answers 429 with how long to wait. |
@@ -572,6 +573,7 @@ Data:
 | File | What it does |
 |---|---|
 | `common/config.py` | Service addresses (`<NAME>_SERVICE_ADDR`), the listen-host override (`GRPC_LISTEN_HOST`) and the data folder (`SERVICES_DATA_DIR`). |
+| `common/auth.py` | The shared service token: clients send `SERVICE_TOKEN` on every call, servers refuse a call without it (`UNAUTHENTICATED`; the health service stays open), and a service won't listen beyond localhost without one. |
 | `common/server.py` | The gRPC server base: health service, request-id and logging interceptors, graceful shutdown. |
 | `common/inprocess.py` | Runs a real service inside a test process on an ephemeral port. |
 | `common/db.py`, `log.py`, `tokens.py` | Each service's own database (SQLite, or Postgres when a URL is set); the shared log format; the keyword tokenizer. |

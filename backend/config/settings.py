@@ -153,6 +153,9 @@ class Settings(BaseSettings):
     grpc_search_margin_seconds: float = 10.0   # on top of the Voyage wait + call for Search, Rerank and memory calls
     document_stream_timeout_seconds: float = 3600.0   # reading or indexing one file (it waits for embedding limits)
     grpc_health_timeout_seconds: float = 2.0   # deadline on a health probe
+    # Shared secret on every gRPC call (services/common/auth.py). Required for a service to listen on anything but
+    # localhost (Docker Compose, another host); any long random string, the same for the orchestrator and services.
+    service_token: str = ""
 
     # --- Auth / persistence ---
     database_path: str = str(BACKEND_DIR / "data" / "app.db")

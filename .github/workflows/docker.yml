@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Dummy keys (the stack starts without real API keys; nothing here calls a model)
         run: |
-          printf 'GROQ_API_KEY=dummy\nGEMINI_API_KEY=dummy\nVOYAGE_API_KEY=dummy\n' > .env
+          printf 'GROQ_API_KEY=dummy\nGEMINI_API_KEY=dummy\nVOYAGE_API_KEY=dummy\nSERVICE_TOKEN=ci-%s\n' "$GITHUB_RUN_ID" > .env
       - run: docker compose build
       - run: docker compose up -d
       - name: Wait for all services up

@@ -52,6 +52,8 @@ services:
         sync: false
       - key: S3_REGION            # "auto" works for most S3-compatible stores
         value: auto
+      - key: SERVICE_TOKEN        # shared secret on every gRPC call between the orchestrator and the services
+        generateValue: true
       # --- behind Render's (and Vercel's) proxy ---
       - key: FORWARDED_ALLOW_IPS  # uvicorn reads X-Forwarded-For/Proto from the proxy in front of it
         value: "*"
