@@ -266,9 +266,11 @@ One image (a Node stage builds `frontend/dist`; the runtime is `python:3.14-slim
 running as a non-root user) serves the orchestrator and the four services; `docker-compose.yml` picks the command.
 Each service has its own named volume for its database and Qdrant folder, the orchestrator has one for the document
 files (`LIBRARY_DATA_DIR`), and `logs` is shared. API keys come from `.env` (optional for compose, never copied into the
-image: `.dockerignore` leaves it out).
+image: `.dockerignore` leaves it out). `.env` must set `SERVICE_TOKEN`: the services listen beyond localhost in
+compose, so every gRPC call carries that shared secret, and compose refuses to start without it.
 
 ```bash
+echo "SERVICE_TOKEN=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env   # once
 docker compose up -d --build                  # http://localhost:8000
 curl http://localhost:8000/api/health/services   # all_up: true once every service answers its health check
 docker compose logs -f orchestrator

@@ -12,6 +12,8 @@ x-app: &app
       required: false
   environment: &env
     GRPC_LISTEN_HOST: 0.0.0.0
+    # the services listen beyond localhost here, so every call must carry the shared token (services/common/auth.py)
+    SERVICE_TOKEN: ${SERVICE_TOKEN:?set SERVICE_TOKEN in .env to a long random string}
     USER_SERVICE_ADDR: user:50061
     CONVERSATION_SERVICE_ADDR: conversation:50062
     MEMORY_SERVICE_ADDR: memory:50063
