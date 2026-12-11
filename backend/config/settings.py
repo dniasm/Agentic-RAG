@@ -188,6 +188,10 @@ class Settings(BaseSettings):
     ocr_max_pixels: int = 25_000_000   # a page is rendered smaller than OCR_DPI rather than past this
     ocr_page_timeout: int = 60         # seconds per page
     ocr_max_pages: int = 60            # per document
+    # Untrusted PDFs (services/document/ingestion.py, backend/library/pdf_edit.py): a longer PDF is refused, and reading
+    # one (text and OCR) stops at the time limit. Upload size is MAX_UPLOAD_MB; pypdf caps each decompressed stream.
+    pdf_max_pages: int = 1000
+    pdf_job_seconds: int = 300
 
     # --- Document library (backend/library) ---
     library_data_dir: str = str(BACKEND_DIR / "data")   # library/<user_id>/, versions/, logs/, catalog

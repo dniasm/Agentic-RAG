@@ -48,8 +48,13 @@ def load_file(path: Path, progress=None) -> tuple[list[Document], int]:
                 reader.decrypt("")
             except Exception as e:
                 raise IngestionError("PDF is password-protected") from e
+        if len(reader.pages) > settings.pdf_max_pages:
+            raise IngestionError(f"The PDF has {len(reader.pages)} pages; the limit is {settings.pdf_max_pages}.")
+        deadline = time.monotonic() + settings.pdf_job_seconds
         docs, empty = [], []
         for i, page in enumerate(reader.pages, start=1):
+            if time.monotonic() > deadline:
+                raise IngestionError(f"Reading the PDF took longer than {settings.pdf_job_seconds} s.")
             text = _clean(page.extract_text() or "")
             if text:
                 docs.append(Document(page_content=text, metadata={"page": i}))
@@ -57,7 +62,7 @@ def load_file(path: Path, progress=None) -> tuple[list[Document], int]:
                 empty.append(i)
         if empty:   # scanned pages: their text read by OCR, for the index only (the file isn't changed)
             from services.document import ocr
-            for i, text in ocr.read_pages(path, empty, progress=progress).items():
+            for i, text in ocr.read_pages(path, empty, progress=progress, deadline=deadline).items():
                 if text := _clean(text):
                     docs.append(Document(page_content=text, metadata={"page": i, "ocr": True}))
             docs.sort(key=lambda d: d.metadata["page"])

@@ -49,6 +49,7 @@ from pathlib import Path
 
 import pymupdf
 
+from backend.config.settings import settings
 from backend.library import config, font_fetch, pdf_encoding
 from backend.library.tiny_font import tiny_font
 
@@ -542,7 +543,12 @@ class PdfText:
         self.path = path
         self.doc = pymupdf.open(str(path))
         if self.doc.is_encrypted:
+            self.doc.close()
             raise CantKeepLayout("The PDF is encrypted, so its text can't be changed in place.")
+        if len(self.doc) > settings.pdf_max_pages:
+            pages = len(self.doc)
+            self.doc.close()
+            raise CantKeepLayout(f"The PDF has {pages} pages; editing is limited to {settings.pdf_max_pages}.")
         self._metrics: dict = {}
         self.pages = [page_segments(page, n, self._metrics) for n, page in enumerate(self.doc)]
         parts, offset = [], 0
@@ -2182,6 +2188,7 @@ def _in_reading_order(pdf: PdfText, n: int, edits: list[tuple[list[Segment], _Pl
 
 # ---------------------------------------------------------------- the whole-result checks
 CHECK_ZOOM = 2.0          # renders at 144 dpi for the picture check
+CHECK_MAX_PIXELS = 25_000_000   # a bigger page (a hostile or poster-sized one) isn't rendered for the check
 INK = 48                  # a pixel differs when a colour channel changes by more than this (0-255)
 
 
@@ -2207,6 +2214,8 @@ def _render(page: pymupdf.Page, dy: float = 0.0):
     """The page as pixels. With dy: as seen moved up by dy, so what moved down by dy lines up with the original
     pixel for pixel (the whole-pixel part of the move is a row offset; the rest is rendered, so edges match)."""
     import numpy as np
+    if page.rect.width * page.rect.height * CHECK_ZOOM ** 2 > CHECK_MAX_PIXELS:
+        raise CantKeepLayout("A page is too large to check after the edit, so it can't be changed in place.")
     whole = round(dy * CHECK_ZOOM)
     rest = dy * CHECK_ZOOM - whole
     pix = page.get_pixmap(matrix=pymupdf.Matrix(CHECK_ZOOM, 0, 0, CHECK_ZOOM, 0, -rest),

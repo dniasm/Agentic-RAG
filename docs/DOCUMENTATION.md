@@ -252,6 +252,8 @@ overridden by an environment variable / `.env` entry with the same name (case-in
 | `QDRANT_URL` / `QDRANT_API_KEY` / `QDRANT_PATH` | `""` / `""` / `backend/vector_db/qdrant_data` | Server or embedded store. |
 | `COLLECTION_NAME` | `agentic_rag_docs_v2` | Hybrid (dense + BM25) document collection. |
 | `MAX_UPLOAD_MB` | `20` | Largest upload. |
+| `PDF_MAX_PAGES` | `1000` | Longest PDF that is indexed or edited; a longer one is refused. |
+| `PDF_JOB_SECONDS` | `300` | Time limit for reading one PDF (text and OCR). Text extraction past it fails the upload; OCR stops and keeps the pages it read. |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Characters per chunk and overlap. |
 | `RETRIEVAL_K` | `6` | Passages finally used for an answer. |
 | `RETRIEVAL_MODE` | `hybrid` | `hybrid` (dense + BM25 with RRF) or `dense`. |
