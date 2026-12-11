@@ -17,6 +17,7 @@ import math
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import pymupdf
@@ -94,9 +95,11 @@ def page_text(page: pymupdf.Page, program: str, cached_only: bool = False) -> st
     return text
 
 
-def read_pages(path: Path, numbers: list[int], cached_only: bool = False, progress=None) -> dict[int, str]:
+def read_pages(path: Path, numbers: list[int], cached_only: bool = False, progress=None,
+               deadline: float | None = None) -> dict[int, str]:
     """OCR text for the given 1-based pages that need it (no text layer, an image on them), at most OCR_MAX_PAGES.
-    progress(done, total) is called before each page is read (the Ingest stream's "ocr page n of N")."""
+    progress(done, total) is called before each page is read (the Ingest stream's "ocr page n of N"). Past deadline
+    (a time.monotonic() value) no more pages are read: the ones read so far are kept."""
     if not numbers or not settings.ocr_enabled:
         return {}
     program = tesseract()
@@ -110,6 +113,9 @@ def read_pages(path: Path, numbers: list[int], cached_only: bool = False, progre
             log.info("OCR: %d pages need it; reading the first %d", len(todo), settings.ocr_max_pages)
             todo = todo[:settings.ocr_max_pages]
         for done, n in enumerate(todo, start=1):
+            if deadline is not None and time.monotonic() > deadline:
+                log.warning("OCR: out of time after %d of %d pages", done - 1, len(todo))
+                break
             if progress and not cached_only:
                 progress(done, len(todo))
             text = page_text(doc[n - 1], program, cached_only)
