@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from backend.library import catalog, config, naming, storage, titles
+from backend.library import catalog, config, file_checks, naming, storage, titles
 from backend.library.logs import event
 from backend.realtime.hub import hub
 from services.common.log import in_context
@@ -128,6 +128,13 @@ def add_file(original_name: str, data: bytes, owner: str = config.OWNER,
         raise LibraryError("The file is empty.")
     if len(data) > config.MAX_UPLOAD_MB * 1024 * 1024:
         raise LibraryError(f"The file is larger than {config.MAX_UPLOAD_MB} MB.")
+    if ext in {".txt", ".md"}:
+        data = file_checks.normalize_text(data)
+    elif ext == ".docx":
+        try:
+            file_checks.check_docx(data)
+        except file_checks.UnsafeFile as exc:
+            raise LibraryError(str(exc)) from None
 
     digest = rag.file_sha256(data)
     existing = catalog.find_by_hash(digest, owner)
