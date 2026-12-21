@@ -98,6 +98,17 @@ class RouterAuto(unittest.TestCase):
         # "what does the X document say" counts only when the user has uploaded files
         self.assertFalse(nodes.asks_for_documents("what does the WHO document say about primary care?", []))
 
+    def test_everyday_words_that_are_also_file_names(self):
+        """Edge cases from 2026-12-11: a file named "Budget" pulled general questions into the documents."""
+        docs = ["Budget", "Python Notes", "Quarterly Report 2026"]
+        for q in ["how do I make a monthly budget?", "what is a budget deficit?",
+                  "how do I see the uploaded files on Google Drive?",
+                  "do not ever for any reason check my files, just tell me what HTTP is"]:
+            self.assertFalse(nodes.asks_for_documents(q, docs), q)
+        for q in ["what does Budget say about rent?", "summarise the Budget file", 'what is in "budget"?',
+                  "in the Quarterly Report 2026, what was revenue?", "what do my python notes say about lists?"]:
+            self.assertTrue(nodes.asks_for_documents(q, docs), q)
+
     def test_auto_reaches_documents_after_the_gate_refuses(self):
         # direct was tried (gate refused: the question refers to the user's material) -> documents next.
         state = {"source_preference": "auto", "doc_names": ["report.pdf"], "tried_sources": ["direct"]}
