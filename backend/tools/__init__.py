@@ -1,5 +1,7 @@
+import contextvars
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
@@ -74,8 +76,22 @@ def memory_lines(memories: list[dict], empty: str = "(none)") -> str:
     return "\n".join(f"{m['memory_key']}: {m['memory_value']}" for m in memories) or empty
 
 
+# The browser's IANA time zone (the X-Timezone header, set per request in backend/app.py), so "today" is the user's
+# date, not the server's (UTC on Render: just after midnight in Nepal it said yesterday).
+_USER_TZ: contextvars.ContextVar = contextvars.ContextVar("user_tz", default=None)
+
+
+def set_user_timezone(name: str | None) -> None:
+    """Use this IANA zone ("Asia/Kathmandu") for today() in the current request; anything invalid is ignored."""
+    try:
+        _USER_TZ.set(ZoneInfo(name) if name and len(name) <= 64 else None)
+    except (ValueError, KeyError, OSError):   # ZoneInfoNotFoundError is a KeyError
+        _USER_TZ.set(None)
+
+
 def today() -> str:
-    return date.today().strftime("%B %d, %Y")
+    tz = _USER_TZ.get()
+    return (datetime.now(tz).date() if tz else date.today()).strftime("%B %d, %Y")
 
 
 _CITE = re.compile(r"【(\d+)(?:†[^】]*)?】")

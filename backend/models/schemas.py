@@ -1,7 +1,7 @@
 """Pydantic request / response schemas for the HTTP API."""
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ---------------------------------------------------------------- auth
@@ -39,7 +39,16 @@ class UploadOut(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
-    turn_id: str | None = None   # the browser's id for this answer on the WebSocket (POST /api/chat/stream)
+    turn_id: str | None = None
+
+    @field_validator("message")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        """Only spaces or new lines: refused (422) before it starts a chat or uses up the allowance. The browser
+        never sends one; the API did accept it."""
+        if not value.strip():
+            raise ValueError("The message is empty.")
+        return value   # the browser's id for this answer on the WebSocket (POST /api/chat/stream)
 
 
 class ChatResponse(BaseModel):
