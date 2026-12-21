@@ -1,8 +1,9 @@
 """Checks on an uploaded file's bytes before it is stored (library.add_file).
 
-    normalize_text(data)  -> UTF-8 bytes for a .txt/.md saved as UTF-16 ("Unicode" in Notepad), UTF-8 with a BOM, or
-                             a Windows code page; the indexer and the editor read UTF-8, so a UTF-16 file was indexed as
-                             "T h e  p u m p" and could not be found.
+    normalize_text(data)  -> UTF-8 bytes for a .txt/.md saved as UTF-16 ("Unicode" in Notepad), with or without a
+                             BOM: the indexer and the editor read UTF-8, so it was indexed as "T h e  p u m p" and could
+                             not be found. Anything else is kept byte for byte (the editor keeps a UTF-8 BOM and refuses
+                             to open other encodings rather than rewrite them; ingestion reads those as cp1252).
     check_docx(data)      -> raises UnsafeFile for a .docx (a zip) that is not a zip, or whose parts would unpack to
                              more than MAX_DOCX_UNPACKED bytes, at a ratio over MAX_RATIO, or into MAX_ENTRIES parts:
                              python-docx reads each part whole into memory, so one zip bomb could take the server down.
@@ -22,8 +23,6 @@ class UnsafeFile(ValueError):
 
 
 def normalize_text(data: bytes) -> bytes:
-    if data.startswith(b"\xef\xbb\xbf"):
-        return data[3:]
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16").encode("utf-8")
     try:
@@ -38,7 +37,7 @@ def normalize_text(data: bytes) -> bytes:
             return data.decode("utf-16-be" if even_zeros > sample[1::2].count(0) else "utf-16-le").encode("utf-8")
         except UnicodeDecodeError:
             pass
-    return data.decode("cp1252", errors="replace").encode("utf-8")
+    return data
 
 
 def check_docx(data: bytes) -> None:

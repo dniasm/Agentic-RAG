@@ -80,7 +80,12 @@ def load_file(path: Path, progress=None) -> tuple[list[Document], int]:
         return ([Document(page_content=text, metadata={})] if text else []), 1
 
     if ext in {".txt", ".md"}:
-        text = _clean(path.read_text(encoding="utf-8", errors="ignore"))
+        raw = path.read_bytes()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:   # a Windows code page ("Café" saved as ANSI): keep the letters, not drop them
+            text = raw.decode("cp1252", errors="replace")
+        text = _clean(text.replace("\r\n", "\n").replace("\r", "\n"))   # as read_text's newline handling
         return ([Document(page_content=text, metadata={})] if text else []), 1
 
     raise IngestionError(f"Unsupported file type: {ext}")

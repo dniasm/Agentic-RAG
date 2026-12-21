@@ -220,10 +220,10 @@ def test_the_pacing_wrapper_hides_nothing_the_model_lacks():
 def test_text_saved_as_utf16_is_stored_as_utf8(library_docs):
     from backend.library import file_checks
     text = "The pump runs at 40 °C — café"
-    for raw in (text.encode("utf-16"), text.encode("utf-16-le"), text.encode("utf-16-be"),
-                b"\xef\xbb\xbf" + text.encode("utf-8"), text.encode("utf-8")):
+    for raw in (text.encode("utf-16"), text.encode("utf-16-le"), text.encode("utf-16-be"), text.encode("utf-8")):
         assert file_checks.normalize_text(raw).decode("utf-8") == text
-    assert file_checks.normalize_text("café".encode("cp1252")).decode("utf-8") == "café"
+    for kept in (b"\xef\xbb\xbf" + text.encode("utf-8"), "café".encode("cp1252")):   # the editor's rules
+        assert file_checks.normalize_text(kept) == kept
     doc, duplicate = library.add_file("notepad.txt", text.encode("utf-16"))
     assert not duplicate
     assert (config.LIBRARY_DIR / doc["file_name"]).read_text(encoding="utf-8") == text
