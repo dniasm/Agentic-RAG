@@ -250,7 +250,7 @@ _DOC_REQUEST = re.compile(
     re.I)
 # "without my notes", "don't use my documents", "not from my files": a request NOT to use them.
 _DOC_REFUSAL = re.compile(r"\b(?:without|not|don'?t|do\s+not|never|instead\s+of|ignore|ignoring|outside(?:\s+of)?|"
-                          r"rather\s+than|besides|apart\s+from)\b(?:\W+\w+){0,3}?\W+$", re.I)
+                          r"rather\s+than|besides|apart\s+from)\b(?:\W+\w+){0,6}?\W+$", re.I)
 
 
 # "what does the WHO document say about …", "how does the annual report describe …": asking what a specific
@@ -263,15 +263,43 @@ _DOC_SAYS = re.compile(
     re.I)
 
 
+# "how do I see the uploaded files on Google Drive?": a how-to question, not a request to read them
+_HOW_TO = re.compile(r"^\W*how\s+(?:do|can|should|would|could)\s+(?:i|you|we|one)\b|^\W*how\s+to\b", re.I)
+_DISTINCTIVE = re.compile(r"[\s._\-\d]")
+
+
+def names_document(query: str, name: str) -> bool:
+    """Does the message name this uploaded file? A distinctive name ("okapi_bm25.md", "Quarterly Report 2026") counts
+    anywhere as a whole word or phrase. A one-word everyday name ("Budget") counts only when it is clearly the file:
+    quoted, written with its capitals after the first word, or next to a document word ("the Budget file"), so "what
+    is a budget deficit?" is not a question about the file."""
+    name = name.strip()
+    if len(name) <= 4:
+        return False
+    word = re.escape(name)
+    if _DISTINCTIVE.search(name):
+        return bool(re.search(rf"(?<!\w){word}(?!\w)", query, re.I))
+    if re.search(rf"[\"'“‘]{word}[\"'”’]", query, re.I):
+        return True
+    if re.search(rf"\b{word}\s+{_DOC_NOUN}\b|\b{_DOC_NOUN}\s+(?:called|named)\s+{word}\b", query, re.I):
+        return True
+    return name[:1].isupper() and bool(re.search(rf"(?<=\S)\s+{word}\b", query))
+
+
 def asks_for_documents(query: str, doc_names: list[str]) -> bool:
     """True when the message explicitly asks for the user's uploaded material or names an uploaded file."""
+    how_to = bool(_HOW_TO.search(query))
     for m in _DOC_REQUEST.finditer(query):
-        if not _DOC_REFUSAL.search(query[:m.start()]):
+        if not _DOC_REFUSAL.search(query[:m.start()]) and not (how_to and m.group(0).lower().startswith("the uploaded")):
             return True
     if doc_names and _DOC_SAYS.search(query) and not _DOC_REFUSAL.search(query[:_DOC_SAYS.search(query).start()]):
         return True
-    text = query.lower()
-    return any(name.lower() in text for name in doc_names if len(name) > 4)
+    for name in doc_names:
+        if names_document(query, name):
+            hit = re.search(re.escape(name.strip()), query, re.I)
+            if not (hit and _DOC_REFUSAL.search(query[:hit.start()])):
+                return True
+    return False
 
 
 _ABOUT_DOCUMENTS = re.compile(rf"\b(?:{_DOC_NOUN}|documents?)\b", re.I)
