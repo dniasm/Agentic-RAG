@@ -11,6 +11,10 @@ try { localStorage.removeItem('agentic_rag_token'); } catch { /* storage unavail
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
+const TIME_ZONE = (() => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; }
+})();
+
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const isForm = body instanceof FormData;
   let res;
@@ -20,6 +24,7 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
       credentials: 'include', // the login cookie, also when VITE_API_URL points at another origin
       headers: {
         ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
+        ...(TIME_ZONE ? { 'X-Timezone': TIME_ZONE } : {}),   // so "today" in answers is the user's date
         ...headers,
       },
       body: body ? (isForm ? body : JSON.stringify(body)) : undefined,

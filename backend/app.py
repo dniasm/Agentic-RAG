@@ -28,6 +28,7 @@ from backend import version
 from backend.compression import Compression
 from backend.request_log import RequestLogMiddleware
 from backend.security import SecurityMiddleware
+from backend.tools import set_user_timezone
 from services.common.log import setup_logging
 from backend.web import mount_frontend
 
@@ -84,6 +85,23 @@ app.add_middleware(SecurityMiddleware)
 
 # The request id and the access line. Added last, so outermost: even a refused request gets both.
 app.add_middleware(RequestLogMiddleware)
+
+
+class _UserTimezone:
+    """The browser's time zone (X-Timezone) for the dates the answers use (backend/tools.today). Pure ASGI: the
+    context var is set in the request's own context, which sync endpoints and the threads they start copy."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            raw = dict(scope.get("headers") or []).get(b"x-timezone", b"")
+            set_user_timezone(raw.decode("latin-1") or None)
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(_UserTimezone)
 
 @app.exception_handler(UserServiceDown)
 @app.exception_handler(grpc.RpcError)

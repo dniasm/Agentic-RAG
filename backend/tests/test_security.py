@@ -138,3 +138,36 @@ def test_the_build_has_the_pdf_worker_and_no_cdn():
     assert list(assets.glob("pdf.worker*.mjs")), "the pdf.js worker isn't in the build"
     for js in assets.glob("pdfViewer-*.js"):
         assert "cdn.jsdelivr" not in js.read_text(encoding="utf-8", errors="ignore")
+
+
+# ---------------------------------------------------------------- 2026-12-11 probes
+def test_a_blank_chat_message_is_refused():
+    from pydantic import ValidationError
+    from backend.models.schemas import ChatRequest
+    for blank in ("   ", "\n\t \n"):
+        with pytest.raises(ValidationError, match="empty"):
+            ChatRequest(message=blank)
+    assert ChatRequest(message="  hi  ").message == "  hi  "   # kept as typed
+
+
+def test_today_is_the_browsers_date_from_the_timezone_header():
+    import contextvars
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from backend import tools
+    from backend.app import _UserTimezone
+
+    seen = {}
+
+    async def inner(scope, receive, send):
+        seen["today"] = tools.today()
+
+    def run(headers):
+        import asyncio
+        ctx = contextvars.copy_context()   # as each request gets its own
+        ctx.run(asyncio.run, _UserTimezone(inner)({"type": "http", "headers": headers}, None, None))
+        return seen["today"]
+
+    for zone in ("Pacific/Kiritimati", "Pacific/Pago_Pago"):   # UTC+14 and UTC-11: never the same date
+        assert run([(b"x-timezone", zone.encode())]) == datetime.now(ZoneInfo(zone)).strftime("%B %d, %Y")
+    assert run([(b"x-timezone", b"Not/AZone")]) == run([])   # invalid: the server's date, as before
