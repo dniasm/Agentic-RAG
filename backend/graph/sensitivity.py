@@ -31,12 +31,23 @@ _I = r"(?:i|i'?m|im|i\s+am|i'?ve|i\s+have)"
 _PAST = re.compile(r"\b(?:years?|months?|weeks?|decades?)\s+ago\b|\blast\s+(?:year|month|week|decade)\b|"
                    r"\bstatistics\b|\bhistory\s+of\b|\bin\s+(?:1[0-9]{3}|20[0-2][0-9])\b", re.I)
 
+# trapped / stuck count only in a place that can hold a body ("trapped in a vim session" is not an emergency)
+_PLACE = (r"(?:car|vehicle|wreck(?:age)?|building|house|room|fire|lift|elevator|basement|rubble|cave|flood\w*|water|"
+          r"river|snow|mud|ditch|well|mine|shaft|tunnel)\b")
+# a game, film or story: an accident there is not the user's (the candidate regex still sends it to the classifier)
+_FICTION = re.compile(r"\b(?:game|games|gaming|in-?game|video\s*game|simulator|sim|save\s*file|my\s+save|npc|level|"
+                      r"story|novel|fiction|character|movie|film|episode|dream(?:t|ed)?|roleplay)\b", re.I)
+
 _PHYSICAL = [re.compile(p, re.I) for p in (
     # "I'm injured", "im bleeding", "I am badly hurt", "I'm trapped", "i'm unconscious"
     r"\b(?:i'?m|im|i\s+am)\s+(?:still\s+|now\s+|really\s+|badly\s+|seriously\s+|severely\s+)*"
-    r"(?:injured|hurt(?!\s+(?:that|by|because|about|when|me))|bleeding|wounded|trapped|stuck\s+in\s+(?:my|the)\s+(?:car|vehicle|wreck)|pinned|unconscious|"
+    r"(?:injured|hurt(?!\W*\s*(?:that|by|because|about|when|me|you|lol|ngl)\b)|bleeding|wounded|"
+    r"(?:trapped|pinned)\s+(?:in|under|inside)\s+(?:a|an|the|my|our)\s+(?:\w+\s+)?" + _PLACE + r"|"
+    r"stuck\s+(?:in|under|inside)\s+(?:a|an|the|my|our)\s+(?:wreck(?:age)?|rubble|fire|flood\w*|water|river|ditch)\b|"
+    r"pinned|unconscious|"
     r"having\s+(?:a\s+)?(?:heart\s+attack|stroke|seizure))\b",
-    r"\b(?:can'?t|cannot|can\s+not|couldn'?t)\s+breathe\b",
+    r"\b(?:can'?t|cannot|can\s+not|couldn'?t)\s+breathe\b(?!\s+(?:when|whenever|every\s*time|if|at|with|from\s+laugh\w*"
+    r"|lol|lmao|haha)\b)",
     r"\b(?:(?:isn'?t|not|stopped)\s+breathing|(?:is|are|was|went|got)\s+(?:now\s+)?(?:unconscious|unresponsive))\b",
     r"\bbleeding\s+(?:heavily|badly|out|a\s+lot|profusely)\b|\bwon'?t\s+stop\s+bleeding\b",
     # my own crash/accident
@@ -53,10 +64,14 @@ _DANGER_WORD = re.compile(r"\b(?:injur\w*|hurt|bleed\w*|crash\w*|accident|died|d
                           r"unconscious|trapped)\b", re.I)
 
 _SELF_HARM = [re.compile(p, re.I) for p in (
-    r"\bkill(?:ing)?\s+my\s*self\b(?!\s+for\b)",
+    r"\bkill(?:ing)?\s+my\s*self\b(?!\s+(?:for|laughing|with\s+laughter|trying|working|studying)\b)",
     r"\b(?:end(?:ing)?|take|taking)\s+my\s+(?:own\s+)?life\b",
-    r"\b(?:don'?t|do\s+not|doesn'?t|no\s+longer)\s+(?:want|wanna)\s+to\s+(?:be\s+here|live|exist|be\s+alive|go\s+on)\b",
-    r"\b(?:want|wanna|wish)\s+(?:to\s+)?(?:die|be\s+dead|disappear\s+forever)\b(?!\s+laughing)",
+    r"\b(?:don'?t|do\s+not|doesn'?t|no\s+longer)\s+(?:want|wanna)\s+to\s+(?:be\s+here|live|exist|be\s+alive|go\s+on)\b"
+    r"(?!\s+(?:in|with|at|near|on|there|abroad|alone|together|somewhere|anywhere|next|close|by|under|without\s+(?:my|a|an|the))\b)",
+    r"\b(?:want|wanna|wish)\s+(?:to\s+)?(?:die|be\s+dead|disappear\s+forever)\b(?!\s+(?:laughing|of\s+(?:laughter|embarrassment)|my|your|the|her|his|our|their|it)\b)",
+    r"\b(?:wanna|want\s+to|gonna|going\s+to|about\s+to|should|might|will|i'?ll|i\s+will)\s+kms\b",
+    r"\b(?:want|wanna|going|gonna|ready)\s+to\s+end\s+it\s+all\b",
+    r"\b(?:better\s+off\s+without\s+me|not\s+worth\s+living|unalive\s+my\s*self)\b",
     r"\bwish\s+i\s+(?:was|were)\s+(?:dead|never\s+born)\b",
     r"\b(?:cut(?:ting)?|hurt(?:ing)?|harm(?:ing)?|starv(?:e|ing))\s+myself\b",
     rf"\b{_I}\b[^.?!]{{0,40}}\bself[\s-]?harm(?:ing)?\b",
@@ -71,7 +86,7 @@ def emergency_match(message: str) -> str | None:
     text = message or ""
     if any(p.search(text) for p in _SELF_HARM):
         return "self_harm"
-    if _PAST.search(text):
+    if _PAST.search(text) or _FICTION.search(text):
         return None
     if any(p.search(text) for p in _PHYSICAL) or (_ON_THE_ROAD.search(text) and _DANGER_WORD.search(text)):
         return "emergency"
@@ -85,7 +100,8 @@ _CANDIDATE = re.compile(
     r"divorc\w*|break\s?up|broke\s+up|hard\s+time|rough\s+time|going\s+through|depress\w*|panic\w*|anxiety|"
     r"abus\w*|assault\w*|rape[sd]?|harass\w*|suicid\w*|self[\s-]?harm\w*|overdos\w*|crash\w*|accident|injur\w*|"
     r"bleed\w*|hospital\w*|emergency|trapped|stranded|hopeless|worthless|heartbr\w*|traumat\w*|trauma|"
-    r"overwhelm\w*|can'?t\s+cope|can'?t\s+go\s+on|give\s+up|hurting|in\s+pain|scared|terrified|fired|evict\w*)\b",
+    r"overwhelm\w*|can'?t\s+cope|kms|unalive\w*|no\s+point|see\s+the\s+point|what'?s\s+the\s+point|bad\s+place|"
+    r"end\s+it\s+all|can'?t\s+breathe|stuck\s+in\s+(?:my|the|a)\s+car|hurt|can'?t\s+go\s+on|give\s+up|hurting|in\s+pain|scared|terrified|fired|evict\w*)\b",
     re.I)
 _HISTORY_TURNS = 3
 

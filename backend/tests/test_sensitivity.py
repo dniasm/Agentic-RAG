@@ -50,6 +50,34 @@ class EmergencyRegex(unittest.TestCase):
         ):
             self.assertIsNone(sensitivity.emergency_match(text), text)
 
+    def test_idioms_and_other_senses_are_not_forced(self):
+        """Edge cases from 2026-12-11: each forced the crisis reply and skipped the router."""
+        for text in (
+            "I'm trapped in a vim session, how do I exit?", "I can't breathe when I see this much CSS",
+            "We had a car accident in my driving game, how do I reset the save?",
+            "I'm hurt, you didn't answer my question properly",
+            "I'm stuck in my car in the car park, the battery is dead",
+            "I don't want to live in London anymore, where should I move?", "I don't want to live with my parents",
+            "I want to die my hair red", "I was killing myself laughing", "5 kms to the station",
+        ):
+            self.assertIsNone(sensitivity.emergency_match(text), text)
+
+    def test_the_real_ones_still_match(self):
+        for text, label in (
+            ("i wanna kms", "self_harm"), ("I want to end it all", "self_harm"),
+            ("I don't want to live anymore", "self_harm"), ("I don't want to live like this", "self_harm"),
+            ("everyone would be better off without me", "self_harm"),
+            ("I'm trapped under the rubble", "emergency"), ("I'm stuck in the wreck", "emergency"),
+            ("I'm badly hurt", "emergency"),
+        ):
+            self.assertEqual(sensitivity.emergency_match(text), label, text)
+
+    def test_misses_and_softened_cases_reach_the_classifier(self):
+        for text in ("I'm in a bad place and I don't see the point of anything anymore",
+                     "We had a car accident in my driving game", "I'm stuck in my car in the car park",
+                     "I can't breathe when I lie down", "I'm hurt, you didn't answer"):
+            self.assertTrue(sensitivity.candidate(text), text)
+
     def test_first_aid_question_is_a_candidate_not_forced(self):
         text = "how to treat a bleeding cut"
         self.assertIsNone(sensitivity.emergency_match(text))
