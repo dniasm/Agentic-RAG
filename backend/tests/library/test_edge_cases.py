@@ -214,3 +214,36 @@ def test_a_free_text_task_does_every_change_it_names(library_docs, monkeypatch):
 def test_the_pacing_wrapper_hides_nothing_the_model_lacks():
     paced = batch.PacedModel(object())
     assert not hasattr(paced, "anything_left") and not hasattr(paced, "retry_on_main")
+
+
+# ---------------------------------------------------------------- 2026-12-11 probes: text encodings, zip bombs
+def test_text_saved_as_utf16_is_stored_as_utf8(library_docs):
+    from backend.library import file_checks
+    text = "The pump runs at 40 °C — café"
+    for raw in (text.encode("utf-16"), text.encode("utf-16-le"), text.encode("utf-16-be"), text.encode("utf-8")):
+        assert file_checks.normalize_text(raw).decode("utf-8") == text
+    for kept in (b"\xef\xbb\xbf" + text.encode("utf-8"), "café".encode("cp1252")):   # the editor's rules
+        assert file_checks.normalize_text(kept) == kept
+    doc, duplicate = library.add_file("notepad.txt", text.encode("utf-16"))
+    assert not duplicate
+    assert (config.LIBRARY_DIR / doc["file_name"]).read_text(encoding="utf-8") == text
+
+
+def test_a_docx_zip_bomb_is_refused_before_it_is_opened(library_docs):
+    import io
+    import zipfile
+    from backend.library import file_checks
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", b"\0" * (50 * 1024 * 1024))   # 50 MB of zeros packs to about 50 KB
+    with pytest.raises(library.LibraryError, match="unpacks to far more"):
+        library.add_file("bomb.docx", bomb.getvalue())
+    with pytest.raises(library.LibraryError, match="isn't a Word document"):
+        library.add_file("fake.docx", b"not a zip at all")
+    real = io.BytesIO()
+    import docx
+    d = docx.Document()
+    d.add_paragraph("A normal document.")
+    d.save(real)
+    file_checks.check_docx(real.getvalue())   # a real .docx passes
